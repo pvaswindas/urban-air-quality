@@ -34,3 +34,10 @@
 2. **Why they were selected:** Delivered an Apple Weather / IQAir-inspired atmospheric UI with zero heavy 3D bundle bloat (`three` avoided), single-call `POST /api/v1/plan` loading, and persistent client-side personalization.
 3. **Prompt & design notes:** Added `AtmosphereCanvas.tsx` (NAQI/wind/cold-wave reactive particles with `prefers-reduced-motion`), 2-step skippable onboarding, slide-over `ProfileDrawer.tsx`, interactive 24h PM2.5 scrubbing chart, 3D flip Myth-Buster cards, and clickable Indian emergency helpline links.
 4. **GenAI vs. human verification:** GenAI authored all frontend components and types; `tsc --noEmit && vite build` passed with zero TypeScript or bundler errors.
+
+## 2026-11-26 — Build Step 6: Firestore 7-day exposure memory & daily check-in UI
+
+1. **Tools used:** `google-cloud-firestore` (`AsyncClient`), `InMemoryStore` fallback, Pydantic v2, React 18, TypeScript, `crypto.randomUUID()`, Ruff, `mypy`, and `pytest`.
+2. **Why they were selected:** Enabled anonymous UUID-keyed 7-day exposure and symptom memory with zero login friction, automatic in-memory fallback when `FIRESTORE_ENABLED=false`, and grounded routine adaptation.
+3. **Prompt & design notes:** Added `MemoryStore` protocol (`FirestoreMemoryStore` + `InMemoryStore`), `/api/v1/memory/{user_id}` REST endpoints with regex `user_id` validation, `SEVEN_DAY_MEMORY` grounding in `planner.py`, and `ExposureMemoryCard.tsx` with 1-tap check-ins and a 7-day NAQI exposure strip.
+4. **GenAI vs. human verification:** GenAI authored the memory schemas, store, router, planner memory grounding, `test_memory_api.py`, and frontend check-in UI; all backend checks (39 passed, 89.83% coverage) and `npm run build` passed locally.
