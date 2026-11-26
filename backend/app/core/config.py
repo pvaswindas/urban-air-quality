@@ -35,8 +35,8 @@ class Settings(BaseSettings):
     app_env: str = "development"
     port: int = 8080
     gemini_api_key: str = ""
-    gemini_primary_model: str = "gemini-3.8-flash"
-    gemini_fallback_model: str = "gemini-3.5-flash-lite"
+    gemini_primary_model: str = ""
+    gemini_fallback_model: str = ""
     openaq_api_key: str = ""
     gcp_project_id: str = ""
     firestore_enabled: bool = False
