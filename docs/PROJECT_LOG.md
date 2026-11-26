@@ -6,3 +6,10 @@
 2. **Why they were selected:** Matched the repository architecture and quality-gate rules (`GEMINI.md` and `.agents/rules/`) for a single-container Cloud Run deployment (`asia-south1`) with strict static analysis and ≥80% backend test coverage.
 3. **Prompt & design notes:** Scoped strictly to the Milestone 1 vertical slice (`/api/v1/health`, JSON error envelope, SPA static serving, and mobile-first UI status check) before adding external APIs or GenAI logic.
 4. **GenAI vs. human verification:** GenAI scaffolded the backend, frontend, multi-stage `Dockerfile`, and CI workflow; all lint, type, coverage, and build gates were executed and verified locally.
+
+## 2026-11-26 — Build Step 3: Environmental ingestion, Indian NAQI, and safety rules
+
+1. **Tools used:** `httpx` (async), `cachetools` (`TTLCache`), `respx`, Pydantic v2, Ruff, `mypy`, and `pytest`.
+2. **Why they were selected:** Enabled non-blocking OpenAQ v3 + Open-Meteo ingestion with 15-minute coordinate-rounded caching, deterministic CPCB NAQI and cold/CO safety rules, and fully isolated `respx`-mocked tests.
+3. **Prompt & design notes:** Kept `naqi.py` and `rules.py` pure and deterministic; added graceful OpenAQ-to-Open-Meteo fallback with explicit `"modelled_estimate"` provenance tagging and `is_fallback` flag.
+4. **GenAI vs. human verification:** GenAI implemented the schemas, NAQI calculator, safety rule engine, API clients, `/api/v1/conditions` router, and 26 new unit/API tests; all Ruff, strict `mypy`, and `pytest` coverage checks (92.83%) passed locally.
