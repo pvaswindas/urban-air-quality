@@ -11,6 +11,7 @@ from app.schemas.conditions import (
     WeatherSnapshot,
 )
 from app.schemas.plan import MemberAlert, MemberAlertStatus
+from app.services.verdict import format_12h_time
 
 VENTILATION_PM25_MAX_UG_M3 = 90.0
 COLD_ALERT_MODERATE_C = 10.0
@@ -149,8 +150,12 @@ def evaluate_safety_flags(
     if reference_pm25 <= VENTILATION_PM25_MAX_UG_M3:
         if best_win is not None:
             ventilation_window = f"{best_win.start_time} to {best_win.end_time}"
+            readable_window = (
+                f"{format_12h_time(best_win.start_time)} – "
+                f"{format_12h_time(best_win.end_time)}"
+            )
             ventilation_guidance = (
-                f"Allow short cross-ventilation during {ventilation_window} "
+                f"Allow short cross-ventilation during {readable_window} "
                 f"(forecast PM2.5 ~{best_win.avg_pm25} ug/m3)."
             )
         else:
