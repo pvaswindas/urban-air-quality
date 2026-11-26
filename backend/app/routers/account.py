@@ -1,0 +1,144 @@
+"""HTTP router for Firebase Auth config, rich user setup, and guest migration."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.core.auth import Actor, get_current_actor, require_authenticated_actor
+from app.core.config import Settings, get_settings
+from app.schemas.account import (
+    AccountResponse,
+    AuthConfigResponse,
+    MigrateGuestRequest,
+    UserSetup,
+)
+from app.services.memory_store import (
+    InvalidUserIdError,
+    MemoryStore,
+    get_memory_store,
+    validate_user_id,
+)
+
+router = APIRouter(tags=["account"])
+
+
+def _get_store(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> MemoryStore:
+    """FastAPI dependency returning the configured MemoryStore."""
+    return get_memory_store(settings)
+
+
+@router.get("/auth/config", response_model=AuthConfigResponse)
+async def get_auth_config(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AuthConfigResponse:
+    """Return public Firebase Web SDK configuration for Google Sign-In.
+
+    Args:
+        settings: Application settings.
+
+    Returns:
+        AuthConfigResponse with enabled=True only when all four fields are set.
+    """
+    api_key = settings.firebase_web_api_key.strip()
+    auth_domain = settings.firebase_auth_domain.strip()
+    project_id = settings.firebase_project_id.strip()
+    app_id = settings.firebase_app_id.strip()
+    enabled = all([api_key, auth_domain, project_id, app_id])
+    return AuthConfigResponse(
+        enabled=enabled,
+        api_key=api_key,
+        auth_domain=auth_domain,
+        project_id=project_id,
+        app_id=app_id,
+    )
+
+
+@router.get("/account/me", response_model=AccountResponse)
+async def get_account_me(
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    store: Annotated[MemoryStore, Depends(_get_store)],
+) -> AccountResponse:
+    """Return setup and 7-day summary for the authenticated user or guest.
+
+    Args:
+        actor: Resolved Firebase user or guest actor.
+        store: Active MemoryStore dependency.
+
+    Returns:
+        AccountResponse with user_id, auth status, setup, and 7-day summary.
+    """
+    setup = await store.get_setup(actor.user_id)
+    memory = await store.get_memory(actor.user_id)
+    return AccountResponse(
+        user_id=actor.user_id,
+        is_authenticated=actor.is_authenticated,
+        setup=setup,
+        summary=memory.summary,
+    )
+
+
+@router.put("/account/setup", response_model=AccountResponse)
+async def put_account_setup(
+    payload: UserSetup,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    store: Annotated[MemoryStore, Depends(_get_store)],
+) -> AccountResponse:
+    """Save or update rich V1 UserSetup for the current actor.
+
+    Args:
+        payload: Validated household, gear, lifestyle, and saved places setup.
+        actor: Resolved Firebase user or guest actor.
+        store: Active MemoryStore dependency.
+
+    Returns:
+        Updated AccountResponse.
+    """
+    saved_setup = await store.save_setup(actor.user_id, payload)
+    memory = await store.get_memory(actor.user_id)
+    return AccountResponse(
+        user_id=actor.user_id,
+        is_authenticated=actor.is_authenticated,
+        setup=saved_setup,
+        summary=memory.summary,
+    )
+
+
+@router.post("/account/migrate-guest", response_model=AccountResponse)
+async def post_migrate_guest(
+    payload: MigrateGuestRequest,
+    actor: Annotated[Actor, Depends(require_authenticated_actor)],
+    store: Annotated[MemoryStore, Depends(_get_store)],
+) -> AccountResponse:
+    """Migrate guest setup and check-ins into the signed-in Google account.
+
+    Args:
+        payload: Request containing the raw guest_id.
+        actor: Verified Firebase-authenticated actor.
+        store: Active MemoryStore dependency.
+
+    Returns:
+        Updated AccountResponse for the authenticated user.
+
+    Raises:
+        HTTPException: 422 if guest_id fails format validation.
+    """
+    try:
+        valid_guest_id = validate_user_id(payload.guest_id.strip())
+    except InvalidUserIdError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+    guest_storage_key = f"guest_{valid_guest_id}"
+    await store.migrate_guest_data(guest_storage_key, actor.user_id)
+    setup = await store.get_setup(actor.user_id)
+    memory = await store.get_memory(actor.user_id)
+    return AccountResponse(
+        user_id=actor.user_id,
+        is_authenticated=True,
+        setup=setup,
+        summary=memory.summary,
+    )
