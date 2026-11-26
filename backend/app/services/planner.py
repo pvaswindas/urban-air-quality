@@ -3,10 +3,12 @@
 import asyncio
 import json
 import logging
+import re
 
 from google import genai
 from google.genai import types
 
+from app.schemas.account import UserSetup
 from app.schemas.conditions import ConditionsResponse
 from app.schemas.memory import SevenDaySummary
 from app.schemas.plan import (
@@ -16,6 +18,7 @@ from app.schemas.plan import (
     RiskLevelType,
     RoutineBlock,
 )
+from app.services.rules import evaluate_household_alerts
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +56,12 @@ _SYSTEM_INSTRUCTION = (
     "6. If `SEVEN_DAY_MEMORY` shows `severe_days >= 2` or respiratory symptoms "
     "(`cough` or `breathlessness`), prioritize indoor recovery, reduce "
     "outdoor exertion, and gently remind the user to consult a doctor if "
-    "symptoms persist (without making a medical diagnosis)."
+    "symptoms persist (without making a medical diagnosis).\n"
+    "7. When `USER_SETUP` is provided, align routine blocks to the user's "
+    "actual activities and wake/sleep schedule (shifting high-intensity outdoor "
+    "activities out of worst smog hours into the best window), reference the "
+    "exact gear and custom items they own, and include a concise plain-English "
+    "`why_it_matters` explanation on every `RoutineBlock`."
 )
 
 
@@ -75,10 +83,23 @@ def _naqi_to_risk_level(naqi_index: int) -> RiskLevelType:
     return "severe"
 
 
+def _format_12h_time(raw_time: str) -> str:
+    """Convert ISO or HH:MM time strings into human-readable 12-hour format."""
+    match = re.search(r"(?:T|^)(\d{2}):(\d{2})", raw_time.strip())
+    if match is None:
+        return raw_time
+    hour24 = int(match.group(1))
+    minute = match.group(2)
+    period = "PM" if hour24 >= 12 else "AM"
+    hour12 = 12 if hour24 % 12 == 0 else hour24 % 12
+    return f"{hour12}:{minute} {period}"
+
+
 def _build_prompt(
     request: PlanRequest,
     conditions: ConditionsResponse,
     memory_summary: SevenDaySummary | None = None,
+    setup: UserSetup | None = None,
 ) -> str:
     """Construct the grounded user prompt for Gemini.
 
@@ -86,7 +107,7 @@ def _build_prompt(
         request: User profile and preferences.
         conditions: Live or fallback environmental conditions.
         memory_summary: Optional 7-day exposure and symptom summary.
-        memory_summary: Optional 7-day exposure and symptom summary.
+        setup: Optional rich V1 UserSetup.
 
     Returns:
         Formatted prompt string embedding the conditions JSON.
@@ -110,9 +131,32 @@ def _build_prompt(
         memory_section = (
             f"\nSEVEN_DAY_MEMORY:\n{json.dumps(compact_memory, indent=2)}\n"
         )
+    setup_section = ""
+    if setup is not None:
+        compact_setup = {
+            "members": [
+                {
+                    "name": m.name,
+                    "relationship": m.relationship,
+                    "age_group": m.age_group,
+                    "conditions": m.conditions,
+                    "daily_role": m.daily_role,
+                }
+                for m in setup.members
+            ],
+            "home_gear": setup.home_gear.model_dump(),
+            "lifestyle": setup.lifestyle.model_dump(),
+            "saved_places": [
+                {"label": p.label, "category": p.category, "city": p.city}
+                for p in setup.saved_places
+            ],
+        }
+        setup_section = f"\nUSER_SETUP:\n{json.dumps(compact_setup, indent=2)}\n"
+
     return (
         "Generate a daily safety routine grounded in this data:\n\n"
         f"USER_PROFILE:\n{json.dumps(profile_payload, indent=2)}\n"
+        f"{setup_section}"
         f"{memory_section}\n"
         f"CONDITIONS_JSON:\n{conditions.model_dump_json(indent=2)}\n"
     )
@@ -208,6 +252,7 @@ def build_deterministic_fallback_plan(
     request: PlanRequest,
     conditions: ConditionsResponse,
     memory_summary: SevenDaySummary | None = None,
+    setup: UserSetup | None = None,
 ) -> PlanResponse:
     """Build a complete, safety-compliant PlanResponse without Gemini.
 
@@ -215,6 +260,7 @@ def build_deterministic_fallback_plan(
         request: User profile and preferences.
         conditions: Live or fallback environmental conditions.
         memory_summary: Optional 7-day exposure and symptom summary.
+        setup: Optional rich V1 UserSetup.
 
     Returns:
         PlanResponse marked with model_used='deterministic-fallback'.
@@ -224,23 +270,37 @@ def build_deterministic_fallback_plan(
     safety = conditions.safety
     risk_level = _naqi_to_risk_level(naqi.index)
     mask_needed = safety.mask_tier in {"n95_recommended", "n95_mandatory"}
+    member_alerts = evaluate_household_alerts(
+        naqi_index=naqi.index,
+        pm2_5=conditions.pollutants.pm2_5,
+        weather=weather,
+        setup=setup,
+    )
 
     best_win = conditions.hourly_window.best_outdoor_window
     worst_win = conditions.hourly_window.worst_smog_window
 
     best_label = (
-        f"{best_win.start_time} - {best_win.end_time}"
+        f"{_format_12h_time(best_win.start_time)} – "
+        f"{_format_12h_time(best_win.end_time)}"
         if best_win is not None
-        else "14:00 - 16:00"
+        else "2:00 PM – 4:00 PM"
     )
     worst_label = (
-        f"{worst_win.start_time} - {worst_win.end_time}"
+        f"{_format_12h_time(worst_win.start_time)} – "
+        f"{_format_12h_time(worst_win.end_time)}"
         if worst_win is not None
-        else "07:00 - 09:00"
+        else "7:00 AM – 9:00 AM"
     )
 
+    setup_activities = (
+        [act.name for act in setup.lifestyle.activities]
+        if setup is not None and setup.lifestyle.activities
+        else []
+    )
+    activities_list = setup_activities or request.activities
     activities_label = (
-        ", ".join(request.activities) if request.activities else "Commute & errands"
+        ", ".join(activities_list) if activities_list else "Commute & errands"
     )
 
     routine_blocks: list[RoutineBlock] = [
@@ -255,6 +315,10 @@ def build_deterministic_fallback_plan(
                 else "Keep morning outdoor errands brief and monitor symptoms."
             ),
             mask_required=mask_needed,
+            why_it_matters=(
+                "Temperature inversions trap particulate pollution near ground "
+                "level during peak smog hours, increasing inhaled PM2.5 dose."
+            ),
         ),
         RoutineBlock(
             time_label=best_label,
@@ -271,6 +335,10 @@ def build_deterministic_fallback_plan(
                 else "Safe for light outdoor activity."
             ),
             mask_required=mask_needed,
+            why_it_matters=(
+                "Midday solar warming lifts the boundary layer, temporarily "
+                "dispersing surface PM2.5 to its lowest 24-hour level."
+            ),
         ),
         RoutineBlock(
             time_label="Evening & overnight",
@@ -279,9 +347,13 @@ def build_deterministic_fallback_plan(
             action=(
                 "Keep windows sealed and run HEPA filtration."
                 if safety.ventilation_window == "keep_sealed_use_hepa"
-                else safety.ventilation_guidance
+                else "Refresh indoor air briefly during the cleanest afternoon window."
             ),
             mask_required=False,
+            why_it_matters=(
+                "Controlling indoor PM2.5 sources and sealing out evening haze "
+                "protects overnight respiratory recovery."
+            ),
         ),
     ]
 
@@ -348,6 +420,7 @@ def build_deterministic_fallback_plan(
         indoor_actions=indoor_actions,
         myth_busters=list(safety.myth_flags),
         emergency_triggers=emergency_triggers,
+        member_alerts=member_alerts,
         model_used=DETERMINISTIC_FALLBACK_MODEL,
         is_ai_fallback=True,
         disclaimer=MEDICAL_DISCLAIMER,
@@ -383,6 +456,7 @@ async def generate_daily_plan(
     primary_model: str = "",
     fallback_model: str = "",
     memory_summary: SevenDaySummary | None = None,
+    setup: UserSetup | None = None,
 ) -> PlanResponse:
     """Generate a Gemini-grounded daily plan with model and rule fallbacks.
 
@@ -393,11 +467,18 @@ async def generate_daily_plan(
         primary_model: Primary Gemini model identifier from environment config.
         fallback_model: Secondary Gemini model identifier from environment config.
         memory_summary: Optional 7-day exposure and symptom summary.
+        setup: Optional rich V1 UserSetup.
 
     Returns:
         Grounded PlanResponse from the first succeeding Gemini model or
         deterministic fallback.
     """
+    member_alerts = evaluate_household_alerts(
+        naqi_index=conditions.naqi.index,
+        pm2_5=conditions.pollutants.pm2_5,
+        weather=conditions.weather,
+        setup=setup,
+    )
     candidate_models = _build_candidate_models(primary_model, fallback_model)
     if not gemini_api_key.strip() or not candidate_models:
         logger.info(
@@ -405,10 +486,18 @@ async def generate_daily_plan(
             "using deterministic fallback planner."
         )
         return build_deterministic_fallback_plan(
-            request, conditions, memory_summary=memory_summary
+            request,
+            conditions,
+            memory_summary=memory_summary,
+            setup=setup,
         )
 
-    prompt = _build_prompt(request, conditions, memory_summary=memory_summary)
+    prompt = _build_prompt(
+        request,
+        conditions,
+        memory_summary=memory_summary,
+        setup=setup,
+    )
     client = genai.Client(api_key=gemini_api_key.strip())
     config = types.GenerateContentConfig(
         system_instruction=_SYSTEM_INSTRUCTION,
@@ -442,6 +531,7 @@ async def generate_daily_plan(
                 indoor_actions=guarded.indoor_actions,
                 myth_busters=guarded.myth_busters,
                 emergency_triggers=guarded.emergency_triggers,
+                member_alerts=member_alerts,
                 model_used=model_name,
                 is_ai_fallback=False,
                 disclaimer=MEDICAL_DISCLAIMER,
@@ -457,5 +547,8 @@ async def generate_daily_plan(
         "All configured Gemini models failed; returning deterministic fallback plan."
     )
     return build_deterministic_fallback_plan(
-        request, conditions, memory_summary=memory_summary
+        request,
+        conditions,
+        memory_summary=memory_summary,
+        setup=setup,
     )

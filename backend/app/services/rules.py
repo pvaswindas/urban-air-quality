@@ -2,12 +2,15 @@
 
 from typing import Literal
 
+from app.schemas.account import HouseholdMember, UserSetup
 from app.schemas.conditions import (
     HourlyPm25Point,
     HourlyWindow,
     SafetyFlags,
     TimeWindow,
+    WeatherSnapshot,
 )
+from app.schemas.plan import MemberAlert, MemberAlertStatus
 
 VENTILATION_PM25_MAX_UG_M3 = 90.0
 COLD_ALERT_MODERATE_C = 10.0
@@ -206,4 +209,191 @@ def evaluate_safety_flags(
         co_safety_notes=co_safety_notes,
         myth_flags=myth_flags,
         emergency_numbers=emergency_numbers,
+    )
+
+
+_HIGH_RISK_CONDITIONS = {"asthma", "copd", "heart_condition", "pregnancy"}
+_SENSITIVE_CONDITIONS = {"allergies_sinusitis", "migraines"}
+_CO_GEAR_SOURCES = {"angithi_charcoal", "wood_stove"}
+
+
+def _evaluate_member_alert(
+    *,
+    member: HouseholdMember,
+    naqi_index: int,
+    weather: WeatherSnapshot,
+) -> MemberAlert:
+    """Compute deterministic protection status and guidance for one member."""
+    has_high_risk_cond = any(c in _HIGH_RISK_CONDITIONS for c in member.conditions)
+    has_sensitive_cond = any(c in _SENSITIVE_CONDITIONS for c in member.conditions)
+    is_infant = member.age_group == "infant"
+    is_senior = member.age_group == "senior"
+    is_child = member.age_group == "child"
+    is_outdoor_worker = member.daily_role == "outdoor_worker"
+
+    is_high_risk = has_high_risk_cond or is_infant or is_senior
+    is_sensitive = is_child or has_sensitive_cond or is_outdoor_worker
+
+    status: MemberAlertStatus
+    if is_high_risk:
+        if naqi_index > 200 or (is_infant and naqi_index > 150):
+            status = "stay_indoors"
+            guidance = (
+                "Keep indoors with windows sealed and filtered air; "
+                "avoid outdoor exertion."
+            )
+        elif naqi_index > 100:
+            status = "caution" if is_infant else "mask_needed"
+            guidance = (
+                "Avoid outdoor peak-traffic hours and watch for breathing strain."
+                if is_infant
+                else "Limit outdoor time and wear a fitted N95/FFP2 mask outside."
+            )
+        elif naqi_index > 50:
+            status = "caution"
+            guidance = (
+                "Air exceeds WHO 24-hour limits; keep outdoor activity light "
+                "and monitor symptoms."
+            )
+        else:
+            status = "safe"
+            guidance = "Outdoor air is currently safe for normal routine."
+    elif is_sensitive:
+        if naqi_index > 300:
+            status = "stay_indoors"
+            guidance = "Avoid outdoor exposure; shift activity indoors with clean air."
+        elif naqi_index > 150:
+            status = "mask_needed"
+            guidance = "Wear a fitted N95/FFP2 mask outdoors and shorten exertion."
+        elif naqi_index > 100:
+            status = "caution"
+            guidance = "Prefer midday lower-pollution hours for outdoor time."
+        else:
+            status = "safe"
+            guidance = "Air quality is acceptable for regular activities."
+    else:
+        if naqi_index > 300:
+            status = "stay_indoors"
+            guidance = "Stay indoors where possible; wear an N95 if stepping out."
+        elif naqi_index > 200:
+            status = "mask_needed"
+            guidance = "Wear a well-fitted N95/FFP2 mask for commutes and errands."
+        elif naqi_index > 100:
+            status = "caution"
+            guidance = "Reduce prolonged outdoor exertion during peak smog hours."
+        else:
+            status = "safe"
+            guidance = "Conditions are safe for normal outdoor activities."
+
+    if weather.is_cold_wave and status == "safe" and (is_senior or has_high_risk_cond):
+        status = "caution"
+        guidance = "Cold weather alert: layer warmly and avoid early-morning chill."
+
+    return MemberAlert(
+        member_name=member.name,
+        relationship=member.relationship,
+        status=status,
+        guidance=guidance,
+    )
+
+
+def evaluate_household_alerts(
+    *,
+    naqi_index: int,
+    pm2_5: float | None,
+    weather: WeatherSnapshot,
+    setup: UserSetup | None,
+) -> list[MemberAlert]:
+    """Derive per-member protection alerts from NAQI, weather, and UserSetup.
+
+    Args:
+        naqi_index: Current CPCB NAQI score (0-500).
+        pm2_5: Current PM2.5 concentration in ug/m3, if available.
+        weather: Current weather snapshot.
+        setup: Optional saved UserSetup with household members.
+
+    Returns:
+        Ordered list of MemberAlert objects for each configured household member.
+    """
+    _ = pm2_5
+    if setup is None or not setup.members:
+        return []
+    return [
+        _evaluate_member_alert(
+            member=member,
+            naqi_index=naqi_index,
+            weather=weather,
+        )
+        for member in setup.members
+    ]
+
+
+def apply_setup_safety_overrides(
+    safety: SafetyFlags,
+    setup: UserSetup | None,
+    naqi_index: int,
+) -> SafetyFlags:
+    """Enforce deterministic CO and gear safety rules from UserSetup.
+
+    Args:
+        safety: Baseline deterministic SafetyFlags.
+        setup: Optional saved UserSetup.
+        naqi_index: Current CPCB NAQI score.
+
+    Returns:
+        Updated SafetyFlags incorporating home_gear and commute_mode rules.
+    """
+    if setup is None:
+        return safety
+
+    co_warning = safety.co_heating_warning
+    co_notes = list(safety.co_safety_notes)
+    myth_flags = list(safety.myth_flags)
+    emergency_numbers = list(safety.emergency_numbers)
+
+    has_combustion_gear = any(
+        item in _CO_GEAR_SOURCES for item in setup.home_gear.heating_cooking
+    )
+    if has_combustion_gear and not co_warning:
+        co_warning = True
+        co_notes.extend(
+            [
+                "Never sleep in a closed room with a lit angithi, sigri, "
+                "or wood stove due to fatal carbon monoxide risk.",
+                "Ensure continuous cross-ventilation whenever burning solid fuel.",
+            ]
+        )
+        myth_flags.extend(
+            [
+                "A bucket of water next to a lit angithi does NOT absorb carbon "
+                "monoxide.",
+                "Finger pulse oximeters cannot detect carbon monoxide poisoning.",
+            ]
+        )
+        if not emergency_numbers:
+            emergency_numbers = [
+                "112 (National Emergency)",
+                "108 (Ambulance)",
+                "1800-116-117 (AIIMS National Poisons Information Centre)",
+            ]
+
+    is_two_wheeler = (
+        setup.lifestyle.commute_mode == "two_wheeler"
+        or "two_wheeler_helmet" in setup.home_gear.personal_gear
+    )
+    if is_two_wheeler and naqi_index > 200:
+        helmet_note = (
+            "Standard two-wheeler helmets and cloth balaclavas do not filter "
+            "PM2.5; wear a fitted N95 underneath."
+        )
+        if helmet_note not in myth_flags:
+            myth_flags.append(helmet_note)
+
+    return safety.model_copy(
+        update={
+            "co_heating_warning": co_warning,
+            "co_safety_notes": co_notes,
+            "myth_flags": myth_flags,
+            "emergency_numbers": emergency_numbers,
+        }
     )
