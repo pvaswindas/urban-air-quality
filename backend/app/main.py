@@ -9,7 +9,9 @@ from fastapi.staticfiles import StaticFiles
 
 from app.core.config import REPO_ROOT, get_settings
 from app.core.errors import register_exception_handlers
+from app.core.middleware import register_middlewares
 from app.routers import conditions, health, memory, plan
+from app.schemas.health import HealthzResponse
 
 logging.basicConfig(
     level=logging.INFO,
@@ -83,6 +85,14 @@ def create_app(frontend_dist_dir: Path | None = None) -> FastAPI:
         description="Urban air quality and winter health assistant backend.",
     )
     register_exception_handlers(application)
+    register_middlewares(application)
+    application.add_api_route(
+        "/healthz",
+        health.get_healthz,
+        methods=["GET"],
+        response_model=HealthzResponse,
+        tags=["health"],
+    )
     application.include_router(health.router, prefix="/api/v1")
     application.include_router(conditions.router, prefix="/api/v1")
     application.include_router(plan.router, prefix="/api/v1")
