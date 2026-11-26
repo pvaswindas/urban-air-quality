@@ -1,4 +1,4 @@
-"""Tests for rate limiting, X-Request-ID, security headers, and /healthz."""
+"""Tests for rate limiting, X-Request-ID, security headers, and /health."""
 
 from collections.abc import Iterator
 
@@ -104,8 +104,8 @@ async def test_request_id_echo_generation_and_security_headers() -> None:
         assert resp.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
 
 
-async def test_healthz_readiness_payload_never_leaks_secrets() -> None:
-    """Verify /healthz reports readiness booleans without exposing secret values."""
+async def test_health_readiness_payload_never_leaks_secrets() -> None:
+    """Verify /health reports readiness booleans without exposing secret values."""
     app.dependency_overrides[get_settings] = lambda: Settings(
         firestore_enabled=False,
         gemini_api_key="super-secret-gemini-key",
@@ -114,7 +114,7 @@ async def test_healthz_readiness_payload_never_leaks_secrets() -> None:
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
-        response = await client.get("/healthz")
+        response = await client.get("/health")
 
     assert response.status_code == 200
     data = response.json()
