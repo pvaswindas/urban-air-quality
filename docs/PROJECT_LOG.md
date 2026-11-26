@@ -76,3 +76,10 @@
 2. **Why they were selected:** Synthesized household members, health sensitivities, home gear/custom items, and lifestyle schedules into deterministic per-member alerts and cause-and-effect routines without exposing developer jargon.
 3. **Prompt & design notes:** Added `MemberAlert`, `why_it_matters`, `evaluate_household_alerts`, `apply_setup_safety_overrides`, `SetupModal.tsx` (3 tabs: Household, Home & Gear, Lifestyle), `HouseholdShield`, and removed `gemini-*` / `Firestore` / `Local Memory` badges from visible UI.
 4. **GenAI vs. human verification:** GenAI authored the backend rules/planner upgrades, `test_household_plan.py`, `SetupModal.tsx`, and Step 10 E2E tests; all backend checks, `npm run build`, and Playwright desktop/mobile E2E tests passed locally.
+
+## 2026-11-27 — Build Step 11: Mobile-first consumer UI/UX redesign & E2E verification
+
+1. **Tools used:** React 18, TypeScript, Tailwind CSS v3, `Plus Jakarta Sans` typography, `tabular-nums`, `MobileNav` bottom tab bar, native-feeling mobile bottom sheets, and Playwright E2E.
+2. **Why they were selected:** Eliminated dashboard clutter, added a thumb-friendly 4-tab mobile bottom bar (`Today`, `Places`, `Household`, `Profile`) with safe-area padding, converted modals to bottom sheets on `< sm`, and improved contrast behind the Hero.
+3. **Prompt & design notes:** Replaced `.bento-tilt` with restrained `surface-card` surfaces (`bg-slate-900/70 backdrop-blur-xl border-white/[0.08]`), softened `AtmosphereCanvas` opacity, and added Test 11 verifying mobile bottom navigation and zero developer jargon.
+4. **GenAI vs. human verification:** GenAI authored the visual polish, `MobileNav.tsx`, bottom-sheet modal layouts, and Step 11 E2E test; `npm run build` and all 22 Playwright E2E tests passed locally.
