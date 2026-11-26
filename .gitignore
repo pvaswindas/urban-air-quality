@@ -26,6 +26,8 @@ coverage.xml
 node_modules/
 frontend/dist/
 frontend/.vite/
+frontend/playwright-report/
+frontend/test-results/
 *.tsbuildinfo
 *.local
 npm-debug.log*

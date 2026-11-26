@@ -41,6 +41,7 @@ def _resolve_rate_limit_bucket(
         path == "/api/v1/conditions"
         or path.startswith("/api/v1/memory")
         or path.startswith("/api/v1/account")
+        or path.startswith("/api/v1/locations")
     ):
         return "default", settings.rate_limit_default_per_min
     return None
