@@ -20,3 +20,10 @@
 2. **Why they were selected:** Separated deployment from CI so Cloud Run (`asia-south1`) deploys only after `CI` succeeds on `main` (or via manual dispatch) without hardcoding credentials or overwriting Cloud Run env/secret bindings.
 3. **Prompt & design notes:** Replaced deprecated `HTTP_422_UNPROCESSABLE_ENTITY` with `HTTP_422_UNPROCESSABLE_CONTENT` in `backend/app/core/errors.py` to eliminate the Starlette deprecation warning.
 4. **GenAI vs. human verification:** GenAI authored `.github/workflows/cd.yml` and updated `errors.py`; YAML syntax, Ruff, strict `mypy`, and all 29 `pytest` cases (92.83% coverage) passed locally.
+
+## 2026-11-26 — Build Step 4: Gemini 2.5 Flash grounded planner and React dashboard
+
+1. **Tools used:** `google-genai` (`gemini-2.5-flash` structured JSON output), Pydantic v2, React 18, TypeScript, Tailwind CSS v3, SVG chart, Ruff, `mypy`, and `pytest`.
+2. **Why they were selected:** Structured Gemini output keeps responses schema-valid while post-generation guardrails and deterministic fallback guarantee safety invariants even when `GEMINI_API_KEY` is missing or rate-limited.
+3. **Prompt & design notes:** Extracted `build_conditions` into `conditions_service.py` so `GET /api/v1/conditions` and `POST /api/v1/plan` share identical NAQI and safety logic; built the responsive React dashboard with relative `/api/v1/...` paths for Cloud Run.
+4. **GenAI vs. human verification:** GenAI implemented `schemas/plan.py`, `services/planner.py`, `routers/plan.py`, `test_plan_api.py`, and the React dashboard components; all backend lint/type/coverage checks (33 passed, 92.45% coverage) and `npm run build` passed locally.
