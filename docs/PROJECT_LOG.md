@@ -48,3 +48,10 @@
 2. **Why they were selected:** Protected `POST /api/v1/plan` from quota abuse with zero external dependencies, enabled traceable Cloud Run logs via `X-Request-ID`, and improved shareability and mobile polish.
 3. **Prompt & design notes:** Added `SlidingWindowRateLimiter` (15/min on `/api/v1/plan`, 60/min on `/api/v1/conditions` and `/api/v1/memory/*`), `GET /healthz`, security headers, clean symptom formatting, 1-click "Copy safety brief", friendly 429 cooldown handling, and a portfolio-ready root `README.md`.
 4. **GenAI vs. human verification:** GenAI implemented all hardening, UI polish, and documentation updates; backend checks and `npm run build` passed locally.
+
+## 2026-11-27 — Build Step 8: Firebase Auth, Guest Mode migration, and rich UserSetup
+
+1. **Tools used:** `firebase-admin` (backend ID token verification), `firebase` Web SDK (`signInWithPopup` + `GoogleAuthProvider`), Pydantic v2, React Context, Ruff, `mypy`, and `pytest`.
+2. **Why they were selected:** Enabled zero-friction Guest Mode (`X-Guest-ID`) with seamless upgrade to Google Sign-In (`Authorization: Bearer <token>`) and automatic guest-to-account data migration, while keeping Firebase Web config runtime-served from `/api/v1/auth/config`.
+3. **Prompt & design notes:** Added `HouseholdMember`, `HomeGearSetup`, `LifestyleSetup`, `SavedPlace`, and `UserSetup` schemas, `MemoryStore` setup & migration methods, `/api/v1/account/*` endpoints, and `AuthProvider` + Google Sign-In UI in `TopBar.tsx`.
+4. **GenAI vs. human verification:** GenAI authored the auth dependency, account schemas/router, guest migration, `test_account_api.py`, and frontend `AuthProvider`; all backend checks and `npm run build` passed locally.
