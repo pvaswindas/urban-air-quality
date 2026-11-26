@@ -113,7 +113,9 @@ export type RiskLevelType = 'low' | 'moderate' | 'high' | 'severe';
 
 /** Request payload for POST /api/v1/plan. */
 export interface PlanRequest {
-  city: string;
+  city?: string;
+  lat?: number;
+  lon?: number;
   persona: PersonaType;
   activities: string[];
   indoor_heating: IndoorHeatingType;
