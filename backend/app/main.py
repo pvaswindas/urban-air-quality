@@ -87,7 +87,7 @@ def create_app(frontend_dist_dir: Path | None = None) -> FastAPI:
     register_exception_handlers(application)
     register_middlewares(application)
     application.add_api_route(
-        "/healthz",
+        "/health",
         health.get_healthz,
         methods=["GET"],
         response_model=HealthzResponse,
