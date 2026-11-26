@@ -74,11 +74,12 @@ class RoutineBlock(BaseModel):
     """Single time-slotted daily routine recommendation.
 
     Attributes:
-        time_label: Time window label (for example, '07:00 - 09:00').
+        time_label: Time window label (for example, '7:00 AM - 9:00 AM').
         activity: Activity or commute slot being guided.
         risk_level: Air and weather risk severity for this slot.
         action: Specific, actionable safety instruction.
         mask_required: Whether a fitted N95/FFP2 mask is required.
+        why_it_matters: Optional plain-English cause-and-effect explanation.
     """
 
     time_label: str
@@ -86,6 +87,26 @@ class RoutineBlock(BaseModel):
     risk_level: RiskLevelType
     action: str
     mask_required: bool
+    why_it_matters: str | None = None
+
+
+MemberAlertStatus = Literal["safe", "caution", "mask_needed", "stay_indoors"]
+
+
+class MemberAlert(BaseModel):
+    """Per-member deterministic household protection alert.
+
+    Attributes:
+        member_name: Display name of the household member.
+        relationship: Relationship to the primary user.
+        status: Protection tier for current conditions.
+        guidance: Concise one-sentence actionable guidance.
+    """
+
+    member_name: str
+    relationship: str
+    status: MemberAlertStatus
+    guidance: str
 
 
 class GeminiPlanDraft(BaseModel):
@@ -127,6 +148,7 @@ class PlanResponse(BaseModel):
     indoor_actions: list[str]
     myth_busters: list[str]
     emergency_triggers: list[str]
+    member_alerts: list[MemberAlert] = Field(default_factory=list)
     model_used: str
     is_ai_fallback: bool
     disclaimer: str
