@@ -208,6 +208,32 @@ class SavedPlace(BaseModel):
     typical_end: str | None = None
 
 
+class SavedPlaceCreate(BaseModel):
+    """Request payload for creating or updating a SavedPlace.
+
+    Attributes:
+        id: Optional client-provided ID (auto-generated if omitted).
+        label: Short place label (max 40 chars).
+        category: Place category.
+        city: City name (max 80 chars).
+        area_name: Optional neighbourhood or locality (max 100 chars).
+        lat: Latitude in decimal degrees (-90 to 90).
+        lon: Longitude in decimal degrees (-180 to 180).
+        typical_start: Optional typical arrival time (HH:MM).
+        typical_end: Optional typical departure time (HH:MM).
+    """
+
+    id: str | None = None
+    label: str = Field(max_length=40)
+    category: PlaceCategoryType = "home"
+    city: str = Field(max_length=80)
+    area_name: str | None = Field(default=None, max_length=100)
+    lat: float = Field(ge=-90.0, le=90.0)
+    lon: float = Field(ge=-180.0, le=180.0)
+    typical_start: str | None = None
+    typical_end: str | None = None
+
+
 class UserSetup(BaseModel):
     """Rich V1 household, gear, lifestyle, and saved-places setup.
 

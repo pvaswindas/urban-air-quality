@@ -14,6 +14,8 @@ class LocationInfo(BaseModel):
         lon: Longitude in decimal degrees.
         country: Country name.
         admin1: State or administrative region, if available.
+        area_name: Optional neighborhood or sub-locality name.
+        sensor_distance_km: Distance in km to the matched live sensor, if any.
     """
 
     name: str
@@ -21,6 +23,8 @@ class LocationInfo(BaseModel):
     lon: float
     country: str = "India"
     admin1: str | None = None
+    area_name: str | None = None
+    sensor_distance_km: float | None = None
 
 
 class PollutantReadings(BaseModel):
