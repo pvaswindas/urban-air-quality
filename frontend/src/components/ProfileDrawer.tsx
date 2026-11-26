@@ -1,0 +1,360 @@
+import { useState } from 'react';
+import {
+  HEATING_LABELS,
+  LANGUAGE_LABELS,
+  PERSONA_LABELS,
+  SUGGESTED_ACTIVITIES,
+} from '../lib/profile';
+import type {
+  IndoorHeatingType,
+  LanguageType,
+  PersonaType,
+} from '../types/conditions';
+import type { UserProfile } from '../types/profile';
+
+interface ProfileDrawerProps {
+  isOpen: boolean;
+  profile: UserProfile;
+  onClose: () => void;
+  onSave: (updated: UserProfile) => void;
+  onReset: () => void;
+}
+
+/**
+ * Slide-over drawer for editing user preferences, saved cities, and profile.
+ */
+export function ProfileDrawer({
+  isOpen,
+  profile,
+  onClose,
+  onSave,
+  onReset,
+}: ProfileDrawerProps): JSX.Element | null {
+  const [draft, setDraft] = useState<UserProfile>(profile);
+  const [newCity, setNewCity] = useState<string>('');
+  const [newActivity, setNewActivity] = useState<string>('');
+
+  if (!isOpen) {
+    return null;
+  }
+
+  const addSavedCity = (): void => {
+    const trimmed = newCity.trim();
+    if (
+      trimmed === '' ||
+      draft.savedCities.some((c) => c.toLowerCase() === trimmed.toLowerCase())
+    ) {
+      return;
+    }
+    setDraft((prev) => ({
+      ...prev,
+      savedCities: [...prev.savedCities, trimmed],
+    }));
+    setNewCity('');
+  };
+
+  const removeSavedCity = (city: string): void => {
+    if (draft.savedCities.length <= 1) {
+      return;
+    }
+    setDraft((prev) => ({
+      ...prev,
+      savedCities: prev.savedCities.filter((c) => c !== city),
+    }));
+  };
+
+  const toggleActivity = (activity: string): void => {
+    setDraft((prev) => {
+      if (prev.activities.includes(activity)) {
+        return {
+          ...prev,
+          activities: prev.activities.filter((a) => a !== activity),
+        };
+      }
+      if (prev.activities.length >= 5) {
+        return prev;
+      }
+      return { ...prev, activities: [...prev.activities, activity] };
+    });
+  };
+
+  const addCustomActivity = (): void => {
+    const trimmed = newActivity.trim();
+    if (
+      trimmed === '' ||
+      draft.activities.includes(trimmed) ||
+      draft.activities.length >= 5
+    ) {
+      return;
+    }
+    setDraft((prev) => ({
+      ...prev,
+      activities: [...prev.activities, trimmed],
+    }));
+    setNewActivity('');
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="drawer-title"
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/75 backdrop-blur-sm"
+    >
+      <div className="flex h-full w-full max-w-md flex-col border-l border-white/15 bg-slate-900 text-slate-100 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+          <h2 id="drawer-title" className="text-base font-bold text-white">
+            Profile &amp; preferences
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-white/10 px-2.5 py-1 text-xs text-slate-300 hover:bg-white/10 hover:text-white"
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+          <div>
+            <label
+              htmlFor="drawer-name"
+              className="block text-xs font-medium text-slate-300"
+            >
+              Display name
+            </label>
+            <input
+              id="drawer-name"
+              type="text"
+              value={draft.displayName}
+              onChange={(e) =>
+                setDraft((prev) => ({ ...prev, displayName: e.target.value }))
+              }
+              placeholder="Optional"
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="drawer-home-city"
+              className="block text-xs font-medium text-slate-300"
+            >
+              Home city
+            </label>
+            <input
+              id="drawer-home-city"
+              type="text"
+              value={draft.homeCity}
+              onChange={(e) =>
+                setDraft((prev) => ({ ...prev, homeCity: e.target.value }))
+              }
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <span className="block text-xs font-medium text-slate-300">
+              Saved city pills
+            </span>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {draft.savedCities.map((c) => (
+                <span
+                  key={c}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-xs text-slate-200"
+                >
+                  {c}
+                  {draft.savedCities.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeSavedCity(c)}
+                      aria-label={`Remove ${c}`}
+                      className="text-slate-400 hover:text-rose-400"
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+            <div className="mt-2 flex gap-2">
+              <input
+                type="text"
+                value={newCity}
+                onChange={(e) => setNewCity(e.target.value)}
+                placeholder="Add city pill"
+                className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-teal-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={addSavedCity}
+                className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="drawer-persona"
+              className="block text-xs font-medium text-slate-300"
+            >
+              Persona
+            </label>
+            <select
+              id="drawer-persona"
+              value={draft.persona}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  persona: e.target.value as PersonaType,
+                }))
+              }
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+            >
+              {(Object.keys(PERSONA_LABELS) as PersonaType[]).map((key) => (
+                <option key={key} value={key}>
+                  {PERSONA_LABELS[key]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <span className="block text-xs font-medium text-slate-300">
+              Daily activities (max 5)
+            </span>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {Array.from(
+                new Set([...SUGGESTED_ACTIVITIES, ...draft.activities]),
+              ).map((act) => {
+                const active = draft.activities.includes(act);
+                return (
+                  <button
+                    key={act}
+                    type="button"
+                    onClick={() => toggleActivity(act)}
+                    className={`rounded-full border px-2.5 py-1 text-xs ${
+                      active
+                        ? 'border-teal-400 bg-teal-400/20 text-teal-200'
+                        : 'border-white/10 text-slate-300'
+                    }`}
+                  >
+                    {active ? '✓ ' : '+ '}
+                    {act}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2 flex gap-2">
+              <input
+                type="text"
+                value={newActivity}
+                onChange={(e) => setNewActivity(e.target.value)}
+                placeholder="Custom activity"
+                className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-teal-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={addCustomActivity}
+                disabled={draft.activities.length >= 5}
+                className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 disabled:opacity-40"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="drawer-heating"
+                className="block text-xs font-medium text-slate-300"
+              >
+                Indoor heating
+              </label>
+              <select
+                id="drawer-heating"
+                value={draft.indoorHeating}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    indoorHeating: e.target.value as IndoorHeatingType,
+                  }))
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-2 text-xs text-white focus:border-teal-400 focus:outline-none"
+              >
+                {(Object.keys(HEATING_LABELS) as IndoorHeatingType[]).map(
+                  (key) => (
+                    <option key={key} value={key}>
+                      {HEATING_LABELS[key]}
+                    </option>
+                  ),
+                )}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="drawer-language"
+                className="block text-xs font-medium text-slate-300"
+              >
+                Language
+              </label>
+              <select
+                id="drawer-language"
+                value={draft.language}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    language: e.target.value as LanguageType,
+                  }))
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-2 text-xs text-white focus:border-teal-400 focus:outline-none"
+              >
+                {(Object.keys(LANGUAGE_LABELS) as LanguageType[]).map((key) => (
+                  <option key={key} value={key}>
+                    {LANGUAGE_LABELS[key]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={draft.hasAirPurifier}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  hasAirPurifier: e.target.checked,
+                }))
+              }
+              className="h-4 w-4 rounded border-white/20 bg-slate-950 text-teal-400"
+            />
+            Household has an ozone-free HEPA air purifier
+          </label>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-white/10 px-5 py-4">
+          <button
+            type="button"
+            onClick={onReset}
+            className="text-xs font-medium text-rose-400 hover:text-rose-300"
+          >
+            Reset profile
+          </button>
+          <button
+            type="button"
+            onClick={() => onSave(draft)}
+            className="rounded-lg bg-teal-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-teal-300"
+          >
+            Save &amp; refresh plan
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

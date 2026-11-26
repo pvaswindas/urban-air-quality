@@ -1,0 +1,184 @@
+import { type FormEvent, useState } from 'react';
+import { LANGUAGE_LABELS, PERSONA_LABELS } from '../lib/profile';
+import type { LanguageType } from '../types/conditions';
+import type { LocationTarget, UserProfile } from '../types/profile';
+
+interface TopBarProps {
+  profile: UserProfile;
+  activeTarget: LocationTarget;
+  isLoading: boolean;
+  onSelectCity: (city: string) => void;
+  onUseGeolocation: () => void;
+  onChangeLanguage: (language: LanguageType) => void;
+  onOpenProfile: () => void;
+}
+
+const LANGUAGES: readonly LanguageType[] = ['en', 'hi', 'hinglish'];
+
+/**
+ * Sticky translucent glass navigation bar with city search, saved-city pills,
+ * browser geolocation trigger, instant language switcher, and profile trigger.
+ */
+export function TopBar({
+  profile,
+  activeTarget,
+  isLoading,
+  onSelectCity,
+  onUseGeolocation,
+  onChangeLanguage,
+  onOpenProfile,
+}: TopBarProps): JSX.Element {
+  const [searchInput, setSearchInput] = useState<string>('');
+  const [geoError, setGeoError] = useState<string>('');
+
+  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    const trimmed = searchInput.trim();
+    if (trimmed === '') {
+      return;
+    }
+    setGeoError('');
+    onSelectCity(trimmed);
+    setSearchInput('');
+  };
+
+  const handleNearMe = (): void => {
+    if (!('geolocation' in navigator)) {
+      setGeoError('Geolocation is not supported by your browser.');
+      return;
+    }
+    setGeoError('');
+    onUseGeolocation();
+  };
+
+  const activeCityLower =
+    activeTarget.kind === 'city' ? activeTarget.city.toLowerCase() : '';
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-white/10 bg-slate-950/80 backdrop-blur-xl">
+      <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-500 text-sm font-bold text-slate-950 shadow-lg shadow-teal-500/20"
+            >
+              VS
+            </span>
+            <div>
+              <h1 className="text-base font-bold tracking-tight text-white sm:text-lg">
+                VayuSaathi
+              </h1>
+              <p className="text-[11px] text-slate-400">
+                Urban air &amp; winter health
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Select response language"
+              className="inline-flex rounded-lg border border-white/10 bg-white/5 p-0.5"
+            >
+              {LANGUAGES.map((lang) => {
+                const active = profile.language === lang;
+                return (
+                  <button
+                    key={lang}
+                    type="button"
+                    onClick={() => onChangeLanguage(lang)}
+                    disabled={isLoading}
+                    aria-pressed={active}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
+                      active
+                        ? 'bg-teal-400 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {LANGUAGE_LABELS[lang]}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:border-white/30 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+            >
+              <span className="max-w-[100px] truncate font-semibold">
+                {profile.displayName.trim() !== ''
+                  ? profile.displayName
+                  : 'Profile'}
+              </span>
+              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-teal-300">
+                {PERSONA_LABELS[profile.persona].split(' ')[0]}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex flex-1 items-center gap-2 sm:max-w-sm"
+          >
+            <label htmlFor="topbar-city-search" className="sr-only">
+              Search city
+            </label>
+            <input
+              id="topbar-city-search"
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search any city (e.g. Jaipur, Patna)"
+              className="w-full rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-400/20"
+            />
+            <button
+              type="submit"
+              disabled={isLoading || searchInput.trim() === ''}
+              className="shrink-0 rounded-lg bg-teal-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+            >
+              Go
+            </button>
+            <button
+              type="button"
+              onClick={handleNearMe}
+              disabled={isLoading}
+              title="Use your current GPS location"
+              className="shrink-0 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-teal-400/50 hover:text-white disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+            >
+              Near me
+            </button>
+          </form>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {profile.savedCities.map((savedCity) => {
+              const isSelected = activeCityLower === savedCity.toLowerCase();
+              return (
+                <button
+                  key={savedCity}
+                  type="button"
+                  onClick={() => onSelectCity(savedCity)}
+                  disabled={isLoading}
+                  className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
+                    isSelected
+                      ? 'border-teal-400 bg-teal-400/20 text-teal-200'
+                      : 'border-white/10 bg-white/5 text-slate-300 hover:border-white/25 hover:text-white'
+                  }`}
+                >
+                  {savedCity}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {geoError !== '' && (
+          <p className="mt-1.5 text-xs text-rose-400">{geoError}</p>
+        )}
+      </div>
+    </header>
+  );
+}
