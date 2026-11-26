@@ -3,13 +3,16 @@ import { AtmosphereCanvas } from './components/AtmosphereCanvas';
 import { ExposureMemoryCard } from './components/ExposureMemoryCard';
 import { ForecastStrip } from './components/ForecastStrip';
 import { OnboardingModal } from './components/OnboardingModal';
+import { PlacesModal } from './components/PlacesModal';
 import { ProfileDrawer } from './components/ProfileDrawer';
 import { RoutinePanel } from './components/RoutinePanel';
 import { ColdCoBanner, VerdictCard } from './components/SafetyCards';
 import { TopBar } from './components/TopBar';
 import {
   fetchMemory,
+  fetchSavedPlaces,
   generatePlan,
+  reverseGeocode,
   syncProfileToMemory,
 } from './lib/api';
 import { useAuth } from './lib/auth';
@@ -21,10 +24,12 @@ import {
   toSyncedProfile,
 } from './lib/profile';
 import type {
+  ConditionsResponse,
   LanguageType,
   MemoryResponse,
   PlanRequest,
   PlanResponse,
+  SavedPlace,
 } from './types/conditions';
 import type { LocationTarget, UserProfile } from './types/profile';
 
@@ -55,12 +60,39 @@ function getNaqiBadgeClass(category: string): string {
   }
 }
 
+function getSensorProvenanceLabel(conditions: ConditionsResponse): string {
+  if (!conditions.is_fallback) {
+    const dist = conditions.location.sensor_distance_km;
+    return dist !== null
+      ? `Live local sensor · ${dist} km away`
+      : 'Live local sensor';
+  }
+  return 'Regional forecast';
+}
+
+function getTargetHeading(
+  target: LocationTarget,
+  conditions: ConditionsResponse,
+): string {
+  if (target.kind === 'saved_place') {
+    return `${target.place.label} · ${target.place.area_name ?? target.place.city}`;
+  }
+  if (target.kind === 'live') {
+    return target.areaName !== null
+      ? `${target.areaName}, ${target.city}`
+      : target.city;
+  }
+  return conditions.location.admin1 !== null
+    ? `${conditions.location.name}, ${conditions.location.admin1}`
+    : conditions.location.name;
+}
+
 /**
- * Root VayuSaathi atmospheric dashboard powered by a single-call
- * `POST /api/v1/plan` flow and persistent localStorage user preferences.
+ * Root VayuSaathi atmospheric dashboard with 3-mode precision location engine,
+ * Firebase Auth / Guest Mode, and shimmer loading states.
  */
 export function App(): JSX.Element {
-  const { activeUserId, authReady } = useAuth();
+  const { activeUserId, authReady, getAuthHeaders } = useAuth();
   const userId = activeUserId;
   const initialSaved = loadSavedProfile();
   const [profile, setProfile] = useState<UserProfile>(
@@ -70,10 +102,13 @@ export function App(): JSX.Element {
     () => initialSaved === null,
   );
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
+  const [isPlacesOpen, setIsPlacesOpen] = useState<boolean>(false);
+  const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
 
   const [activeTarget, setActiveTarget] = useState<LocationTarget>(() => ({
-    kind: 'city',
+    kind: 'explore',
     city: (initialSaved ?? getDefaultProfile()).homeCity,
+    label: (initialSaved ?? getDefaultProfile()).homeCity,
   }));
 
   const [plan, setPlan] = useState<PlanResponse | null>(null);
@@ -92,9 +127,13 @@ export function App(): JSX.Element {
       setErrorMessage('');
 
       const payload: PlanRequest = {
-        ...(target.kind === 'city'
-          ? { city: target.city }
-          : { lat: target.lat, lon: target.lon }),
+        ...(target.kind === 'live'
+          ? { lat: target.lat, lon: target.lon }
+          : target.kind === 'saved_place'
+            ? { lat: target.place.lat, lon: target.place.lon }
+            : target.lat !== undefined && target.lon !== undefined
+              ? { lat: target.lat, lon: target.lon }
+              : { city: target.city }),
         persona: activeProfile.persona,
         activities: activeProfile.activities,
         indoor_heating: activeProfile.indoorHeating,
@@ -142,10 +181,22 @@ export function App(): JSX.Element {
       .catch(() => {
         // Memory card degrades gracefully if offline or aborted.
       });
+
+    void getAuthHeaders()
+      .then((headers) => fetchSavedPlaces(headers, controller.signal))
+      .then((places) => {
+        if (!controller.signal.aborted) {
+          setSavedPlaces(places);
+        }
+      })
+      .catch(() => {
+        // Saved places degrade gracefully if unavailable.
+      });
+
     return () => {
       controller.abort();
     };
-  }, [authReady, userId]);
+  }, [authReady, userId, getAuthHeaders]);
 
   useEffect(() => {
     if (!authReady) {
@@ -157,27 +208,64 @@ export function App(): JSX.Element {
     };
   }, [authReady, activeTarget, profile, fetchPlanFor]);
 
-  const handleSelectCity = (city: string): void => {
-    setActiveTarget({ kind: 'city', city });
+  const handleExploreCity = (city: string): void => {
+    setActiveTarget({ kind: 'explore', city, label: city });
+  };
+
+  const handleSelectSavedPlace = (place: SavedPlace): void => {
+    setActiveTarget({ kind: 'saved_place', place });
   };
 
   const handleUseGeolocation = (): void => {
+    setIsLoading(true);
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        setActiveTarget({
-          kind: 'coords',
-          lat: Number(position.coords.latitude.toFixed(4)),
-          lon: Number(position.coords.longitude.toFixed(4)),
-          label: 'Near me',
-        });
+        const lat = Number(position.coords.latitude.toFixed(5));
+        const lon = Number(position.coords.longitude.toFixed(5));
+        void reverseGeocode(lat, lon)
+          .then((rev) => {
+            setActiveTarget({
+              kind: 'live',
+              lat,
+              lon,
+              areaName: rev.area_name,
+              city: rev.city,
+              label: rev.area_name ?? rev.city,
+            });
+          })
+          .catch(() => {
+            setActiveTarget({
+              kind: 'live',
+              lat,
+              lon,
+              areaName: null,
+              city: 'Current Location',
+              label: 'Current Location',
+            });
+          });
       },
       () => {
+        setIsLoading(false);
         setErrorMessage(
-          'Location permission was denied. Search a city or pick a saved pill.',
+          'Location permission was denied. Search a city or pick a saved place.',
         );
       },
       { timeout: 8000 },
     );
+  };
+
+  const handleReturnFromExplore = (): void => {
+    if (savedPlaces.length > 0) {
+      setActiveTarget({ kind: 'saved_place', place: savedPlaces[0] });
+    } else if ('geolocation' in navigator) {
+      handleUseGeolocation();
+    } else {
+      setActiveTarget({
+        kind: 'explore',
+        city: profile.homeCity,
+        label: profile.homeCity,
+      });
+    }
   };
 
   const handleLanguageChange = (language: LanguageType): void => {
@@ -190,7 +278,11 @@ export function App(): JSX.Element {
     setProfile(updated);
     saveProfile(updated);
     setIsDrawerOpen(false);
-    setActiveTarget({ kind: 'city', city: updated.homeCity });
+    setActiveTarget({
+      kind: 'explore',
+      city: updated.homeCity,
+      label: updated.homeCity,
+    });
     void syncProfileToMemory(userId, toSyncedProfile(updated))
       .then((res) => setMemory(res))
       .catch(() => {
@@ -202,17 +294,16 @@ export function App(): JSX.Element {
     setProfile(updated);
     saveProfile(updated);
     setShowOnboarding(false);
-    setActiveTarget({ kind: 'city', city: updated.homeCity });
+    setActiveTarget({
+      kind: 'explore',
+      city: updated.homeCity,
+      label: updated.homeCity,
+    });
     void syncProfileToMemory(userId, toSyncedProfile(updated))
       .then((res) => setMemory(res))
       .catch(() => {
         // Keep localStorage as instant cache if background sync fails.
       });
-  };
-
-  const handleCheckInSuccess = (updatedMemory: MemoryResponse): void => {
-    setMemory(updatedMemory);
-    void fetchPlanFor(activeTarget, profile);
   };
 
   const handleSkipOnboarding = (): void => {
@@ -224,10 +315,20 @@ export function App(): JSX.Element {
     const defaults = resetProfile();
     setProfile(defaults);
     setIsDrawerOpen(false);
-    setActiveTarget({ kind: 'city', city: defaults.homeCity });
+    setActiveTarget({
+      kind: 'explore',
+      city: defaults.homeCity,
+      label: defaults.homeCity,
+    });
+  };
+
+  const handleCheckInSuccess = (updatedMemory: MemoryResponse): void => {
+    setMemory(updatedMemory);
+    void fetchPlanFor(activeTarget, profile);
   };
 
   const conditions = plan?.conditions ?? null;
+  const homePlace = savedPlaces[0] ?? null;
 
   return (
     <div
@@ -235,15 +336,44 @@ export function App(): JSX.Element {
     >
       <TopBar
         profile={profile}
+        savedPlaces={savedPlaces}
         activeTarget={activeTarget}
         isLoading={isLoading}
-        onSelectCity={handleSelectCity}
+        onExploreCity={handleExploreCity}
+        onSelectSavedPlace={handleSelectSavedPlace}
         onUseGeolocation={handleUseGeolocation}
+        onOpenPlacesModal={() => setIsPlacesOpen(true)}
         onChangeLanguage={handleLanguageChange}
         onOpenProfile={() => setIsDrawerOpen(true)}
       />
 
+      {isLoading && (
+        <div
+          aria-label="Loading updated air quality and routine"
+          className="h-1 w-full overflow-hidden bg-slate-900"
+        >
+          <div className="skeleton-shimmer h-full w-full bg-teal-400/60" />
+        </div>
+      )}
+
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-6">
+        {activeTarget.kind === 'explore' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-400/25 bg-teal-500/10 px-4 py-2.5 text-xs text-teal-100">
+            <span>
+              Exploring <strong>{activeTarget.label}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={handleReturnFromExplore}
+              className="font-semibold text-teal-300 underline-offset-2 hover:underline"
+            >
+              {homePlace !== null
+                ? `Return to ${homePlace.label}`
+                : 'Return to Live Location'}
+            </button>
+          </div>
+        )}
+
         <div aria-live="polite" className="space-y-6">
           {errorMessage !== '' && (
             <div
@@ -254,120 +384,119 @@ export function App(): JSX.Element {
             </div>
           )}
 
-          {isLoading && plan === null && (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              <div className="skeleton-shimmer h-64 rounded-2xl border border-white/10 lg:col-span-5" />
-              <div className="skeleton-shimmer h-64 rounded-2xl border border-white/10 lg:col-span-7" />
-              <div className="skeleton-shimmer h-56 rounded-2xl border border-white/10 lg:col-span-12" />
-            </div>
-          )}
-
-          {conditions !== null && plan !== null && (
-            <>
+          {isLoading ? (
+            <div className="space-y-6">
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                <section
-                  aria-labelledby="hero-naqi-heading"
-                  className="bento-tilt relative min-h-[260px] overflow-hidden rounded-2xl border border-white/10 bg-slate-900/60 p-5 backdrop-blur-md lg:col-span-5"
-                >
-                  <AtmosphereCanvas
-                    naqiIndex={conditions.naqi.index}
-                    windKph={conditions.weather.wind_kph}
-                    coldAlert={conditions.safety.cold_alert}
-                  />
-
-                  <div className="relative z-10 flex h-full flex-col justify-between">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <h2
-                          id="hero-naqi-heading"
-                          className="text-lg font-bold text-white sm:text-xl"
-                        >
-                          {conditions.location.name}
-                          {conditions.location.admin1 !== null
-                            ? `, ${conditions.location.admin1}`
-                            : ''}
-                        </h2>
-                        <p className="mt-0.5 text-xs text-slate-300">
-                          Dominant:{' '}
-                          <span className="font-mono uppercase text-white">
-                            {conditions.naqi.dominant_pollutant}
-                          </span>
-                        </p>
-                      </div>
-
-                      <span
-                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                          conditions.is_fallback
-                            ? 'border-amber-400/30 bg-amber-500/15 text-amber-200'
-                            : 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
-                        }`}
-                      >
-                        {conditions.is_fallback
-                          ? 'Modelled Fallback'
-                          : 'Live Station'}
-                      </span>
-                    </div>
-
-                    <div className="my-4">
-                      <p className="text-xs font-medium uppercase tracking-wider text-slate-300">
-                        CPCB NAQI
-                      </p>
-                      <div className="mt-1 flex flex-wrap items-baseline gap-3">
-                        <span className="text-5xl font-extrabold tracking-tight text-white sm:text-6xl">
-                          {conditions.naqi.index}
-                        </span>
-                        <span
-                          className={`rounded-full border px-3 py-1 text-xs font-bold ${getNaqiBadgeClass(conditions.naqi.category)}`}
-                        >
-                          {conditions.naqi.category}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-xs">
-                      <span className="font-semibold text-teal-300">
-                        {conditions.naqi.who_pm25_multiple !== null
-                          ? `${conditions.naqi.who_pm25_multiple}× WHO 2021`
-                          : 'WHO ratio N/A'}
-                      </span>
-                      <span className="text-slate-300">
-                        PM2.5:{' '}
-                        {conditions.pollutants.pm2_5 !== null
-                          ? `${conditions.pollutants.pm2_5} µg/m³`
-                          : 'N/A'}
-                      </span>
-                    </div>
-                  </div>
-                </section>
-
-                <div className="lg:col-span-7">
-                  <VerdictCard
-                    naqi={conditions.naqi}
-                    safety={conditions.safety}
-                    weather={conditions.weather}
-                  />
-                </div>
+                <div className="skeleton-shimmer h-64 rounded-2xl border border-white/10 lg:col-span-5" />
+                <div className="skeleton-shimmer h-64 rounded-2xl border border-white/10 lg:col-span-7" />
               </div>
+              <div className="skeleton-shimmer h-56 rounded-2xl border border-white/10" />
+              <div className="skeleton-shimmer h-72 rounded-2xl border border-white/10" />
+            </div>
+          ) : (
+            conditions !== null &&
+            plan !== null && (
+              <>
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                  <section
+                    aria-labelledby="hero-naqi-heading"
+                    className="bento-tilt relative min-h-[260px] overflow-hidden rounded-2xl border border-white/10 bg-slate-900/60 p-5 backdrop-blur-md lg:col-span-5"
+                  >
+                    <AtmosphereCanvas
+                      naqiIndex={conditions.naqi.index}
+                      windKph={conditions.weather.wind_kph}
+                      coldAlert={conditions.safety.cold_alert}
+                    />
 
-              <ColdCoBanner
-                safety={conditions.safety}
-                weather={conditions.weather}
-              />
+                    <div className="relative z-10 flex h-full flex-col justify-between">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h2
+                            id="hero-naqi-heading"
+                            className="text-lg font-bold text-white sm:text-xl"
+                          >
+                            {getTargetHeading(activeTarget, conditions)}
+                          </h2>
+                          <p className="mt-0.5 text-xs text-slate-300">
+                            Dominant:{' '}
+                            <span className="font-mono uppercase text-white">
+                              {conditions.naqi.dominant_pollutant}
+                            </span>
+                          </p>
+                        </div>
 
-              <ForecastStrip hourlyWindow={conditions.hourly_window} />
+                        <span
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                            conditions.is_fallback
+                              ? 'border-amber-400/30 bg-amber-500/15 text-amber-200'
+                              : 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
+                          }`}
+                        >
+                          {getSensorProvenanceLabel(conditions)}
+                        </span>
+                      </div>
 
-              <ExposureMemoryCard
-                userId={userId}
-                conditions={conditions}
-                memory={memory}
-                onCheckInSuccess={handleCheckInSuccess}
-              />
+                      <div className="my-4">
+                        <p className="text-xs font-medium uppercase tracking-wider text-slate-300">
+                          CPCB NAQI
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-baseline gap-3">
+                          <span className="text-5xl font-extrabold tracking-tight text-white sm:text-6xl">
+                            {conditions.naqi.index}
+                          </span>
+                          <span
+                            className={`rounded-full border px-3 py-1 text-xs font-bold ${getNaqiBadgeClass(conditions.naqi.category)}`}
+                          >
+                            {conditions.naqi.category}
+                          </span>
+                        </div>
+                      </div>
 
-              <RoutinePanel
-                plan={plan}
-                displayName={profile.displayName}
-              />
-            </>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-xs">
+                        <span className="font-semibold text-teal-300">
+                          {conditions.naqi.who_pm25_multiple !== null
+                            ? `${conditions.naqi.who_pm25_multiple}× WHO 2021`
+                            : 'WHO ratio N/A'}
+                        </span>
+                        <span className="text-slate-300">
+                          PM2.5:{' '}
+                          {conditions.pollutants.pm2_5 !== null
+                            ? `${conditions.pollutants.pm2_5} µg/m³`
+                            : 'N/A'}
+                        </span>
+                      </div>
+                    </div>
+                  </section>
+
+                  <div className="lg:col-span-7">
+                    <VerdictCard
+                      naqi={conditions.naqi}
+                      safety={conditions.safety}
+                      weather={conditions.weather}
+                    />
+                  </div>
+                </div>
+
+                <ColdCoBanner
+                  safety={conditions.safety}
+                  weather={conditions.weather}
+                />
+
+                <ForecastStrip hourlyWindow={conditions.hourly_window} />
+
+                <ExposureMemoryCard
+                  userId={userId}
+                  conditions={conditions}
+                  memory={memory}
+                  onCheckInSuccess={handleCheckInSuccess}
+                />
+
+                <RoutinePanel
+                  plan={plan}
+                  displayName={profile.displayName}
+                />
+              </>
+            )
           )}
         </div>
       </main>
@@ -400,6 +529,14 @@ export function App(): JSX.Element {
         onClose={() => setIsDrawerOpen(false)}
         onSave={handleSaveProfile}
         onReset={handleResetProfile}
+      />
+
+      <PlacesModal
+        isOpen={isPlacesOpen}
+        places={savedPlaces}
+        onClose={() => setIsPlacesOpen(false)}
+        onPlacesChanged={setSavedPlaces}
+        onSelectPlace={handleSelectSavedPlace}
       />
     </div>
   );

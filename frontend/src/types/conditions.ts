@@ -5,6 +5,18 @@ export interface LocationInfo {
   lon: number;
   country: string;
   admin1: string | null;
+  area_name: string | null;
+  sensor_distance_km: number | null;
+}
+
+/** Forward geocoding candidate from GET /api/v1/locations/search. */
+export interface LocationCandidate {
+  name: string;
+  area_name: string | null;
+  admin1: string | null;
+  country: string;
+  lat: number;
+  lon: number;
 }
 
 /** Ambient pollutant concentrations in CPCB-compatible units. */
@@ -217,4 +229,49 @@ export interface AccountResponse {
   is_authenticated: boolean;
   setup: Record<string, unknown> | null;
   summary: SevenDaySummary;
+}
+
+/** Reverse geocoded metadata from GET /api/v1/locations/reverse. */
+export interface ReverseLocationResponse {
+  area_name: string | null;
+  city: string;
+  admin1: string | null;
+  country: string;
+  lat: number;
+  lon: number;
+}
+
+export type PlaceCategoryType =
+  | 'home'
+  | 'office'
+  | 'gym'
+  | 'school'
+  | 'cafe'
+  | 'mall'
+  | 'custom';
+
+/** Saved location persisted in UserSetup.saved_places. */
+export interface SavedPlace {
+  id: string;
+  label: string;
+  category: PlaceCategoryType;
+  city: string;
+  area_name: string | null;
+  lat: number;
+  lon: number;
+  typical_start: string | null;
+  typical_end: string | null;
+}
+
+/** Create or update payload for Saved Places CRUD. */
+export interface SavedPlaceInput {
+  id?: string;
+  label: string;
+  category: PlaceCategoryType;
+  city: string;
+  area_name?: string | null;
+  lat: number;
+  lon: number;
+  typical_start?: string | null;
+  typical_end?: string | null;
 }

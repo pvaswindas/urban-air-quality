@@ -1,3 +1,4 @@
+import { format12HourRange } from '../lib/time';
 import type {
   NaqiResult,
   SafetyFlags,
@@ -110,7 +111,12 @@ export function VerdictCard({
           Ventilation window
         </p>
         <p className="mt-1 text-xs leading-relaxed text-slate-300">
-          {safety.ventilation_guidance}
+          {safety.ventilation_window.includes(' to ')
+            ? `Open windows briefly between ${format12HourRange(
+                safety.ventilation_window.split(' to ')[0],
+                safety.ventilation_window.split(' to ')[1],
+              )} when outdoor air is cleanest.`
+            : safety.ventilation_guidance}
         </p>
       </div>
     </div>

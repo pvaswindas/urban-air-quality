@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { format12HourRange, format12HourTime } from '../lib/time';
 import type { HourlyWindow } from '../types/conditions';
 
 interface ForecastStripProps {
@@ -6,11 +7,6 @@ interface ForecastStripProps {
 }
 
 const WHO_THRESHOLD = 15;
-
-function formatHourLabel(isoTime: string): string {
-  const match = /T(\d{2}:\d{2})/.exec(isoTime);
-  return match !== null ? match[1] : isoTime.slice(-5);
-}
 
 /**
  * Interactive 24-hour PM2.5 bar chart with hover/tap scrubbing tooltip,
@@ -82,7 +78,7 @@ export function ForecastStrip({
           {activePoint !== null ? (
             <span>
               <strong className="text-teal-300">
-                {formatHourLabel(activePoint.time)}
+                {format12HourTime(activePoint.time)}
               </strong>
               {' · '}
               {activePoint.pm2_5} µg/m³
@@ -104,7 +100,7 @@ export function ForecastStrip({
             <span className="font-semibold text-emerald-300">
               Best outdoor window:
             </span>{' '}
-            {formatHourLabel(best.start_time)}–{formatHourLabel(best.end_time)}{' '}
+            {format12HourRange(best.start_time, best.end_time)}{' '}
             (~{best.avg_pm25} µg/m³)
           </div>
         )}
@@ -113,7 +109,7 @@ export function ForecastStrip({
             <span className="font-semibold text-rose-300">
               Worst smog window:
             </span>{' '}
-            {formatHourLabel(worst.start_time)}–{formatHourLabel(worst.end_time)}{' '}
+            {format12HourRange(worst.start_time, worst.end_time)}{' '}
             (~{worst.avg_pm25} µg/m³)
           </div>
         )}
@@ -191,7 +187,7 @@ export function ForecastStrip({
                     textAnchor="middle"
                     className="fill-slate-400 text-[10px]"
                   >
-                    {formatHourLabel(pt.time)}
+                    {format12HourTime(pt.time)}
                   </text>
                 )}
               </g>

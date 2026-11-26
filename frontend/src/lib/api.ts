@@ -3,9 +3,13 @@ import type {
   AuthConfigResponse,
   CheckInRequest,
   ConditionsResponse,
+  LocationCandidate,
   MemoryResponse,
   PlanRequest,
   PlanResponse,
+  ReverseLocationResponse,
+  SavedPlace,
+  SavedPlaceInput,
   SyncedProfile,
 } from '../types/conditions';
 import type { ApiErrorEnvelope, HealthStatus } from '../types/health';
@@ -244,4 +248,163 @@ export async function migrateGuestToAccount(
 
   const data: unknown = await response.json();
   return data as AccountResponse;
+}
+
+/**
+ * Searches forward location candidates via `/api/v1/locations/search`.
+ */
+export async function searchLocations(
+  query: string,
+  limit = 5,
+  signal?: AbortSignal,
+): Promise<LocationCandidate[]> {
+  const params = new URLSearchParams({ q: query.trim(), limit: String(limit) });
+  const response = await fetch(`/api/v1/locations/search?${params.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not search places'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as LocationCandidate[];
+}
+
+/**
+ * Reverse geocodes GPS coordinates via `/api/v1/locations/reverse`.
+ */
+export async function reverseGeocode(
+  lat: number,
+  lon: number,
+  signal?: AbortSignal,
+): Promise<ReverseLocationResponse> {
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+  });
+  const response = await fetch(`/api/v1/locations/reverse?${params.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not resolve coordinates'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as ReverseLocationResponse;
+}
+
+/**
+ * Fetches saved places for the current authenticated user or guest.
+ */
+export async function fetchSavedPlaces(
+  authHeaders: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<SavedPlace[]> {
+  const response = await fetch('/api/v1/account/places', {
+    method: 'GET',
+    headers: { Accept: 'application/json', ...authHeaders },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not load saved places'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as SavedPlace[];
+}
+
+/**
+ * Creates a new saved place and returns the updated list.
+ */
+export async function createSavedPlace(
+  authHeaders: Record<string, string>,
+  place: SavedPlaceInput,
+): Promise<SavedPlace[]> {
+  const response = await fetch('/api/v1/account/places', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify(place),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not save place'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as SavedPlace[];
+}
+
+/**
+ * Updates an existing saved place by ID and returns the updated list.
+ */
+export async function updateSavedPlace(
+  authHeaders: Record<string, string>,
+  placeId: string,
+  place: SavedPlaceInput,
+): Promise<SavedPlace[]> {
+  const response = await fetch(
+    `/api/v1/account/places/${encodeURIComponent(placeId)}`,
+    {
+      method: 'PUT',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify(place),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not update place'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as SavedPlace[];
+}
+
+/**
+ * Deletes a saved place by ID and returns the updated list.
+ */
+export async function deleteSavedPlace(
+  authHeaders: Record<string, string>,
+  placeId: string,
+): Promise<SavedPlace[]> {
+  const response = await fetch(
+    `/api/v1/account/places/${encodeURIComponent(placeId)}`,
+    {
+      method: 'DELETE',
+      headers: { Accept: 'application/json', ...authHeaders },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not delete place'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as SavedPlace[];
 }

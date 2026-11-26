@@ -302,13 +302,16 @@ export function RoutinePanel({
           <div className="mt-3 flex flex-wrap gap-2">
             {plan.emergency_triggers.map((entry) => {
               const telHref = extractPhoneHref(entry);
+              const linkLabel = entry.trim().toLowerCase().startsWith('call ')
+                ? entry
+                : `Call ${entry}`;
               return telHref !== null ? (
                 <a
                   key={entry}
                   href={telHref}
                   className="inline-flex items-center rounded-lg border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-100 transition hover:bg-rose-500/35"
                 >
-                  Call {entry}
+                  {linkLabel}
                 </a>
               ) : (
                 <p

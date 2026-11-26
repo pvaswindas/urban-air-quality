@@ -1,15 +1,18 @@
 import { type FormEvent, useState } from 'react';
 import { useAuth } from '../lib/auth';
 import { LANGUAGE_LABELS, PERSONA_LABELS } from '../lib/profile';
-import type { LanguageType } from '../types/conditions';
+import type { LanguageType, SavedPlace } from '../types/conditions';
 import type { LocationTarget, UserProfile } from '../types/profile';
 
 interface TopBarProps {
   profile: UserProfile;
+  savedPlaces: SavedPlace[];
   activeTarget: LocationTarget;
   isLoading: boolean;
-  onSelectCity: (city: string) => void;
+  onExploreCity: (city: string) => void;
+  onSelectSavedPlace: (place: SavedPlace) => void;
   onUseGeolocation: () => void;
+  onOpenPlacesModal: () => void;
   onChangeLanguage: (language: LanguageType) => void;
   onOpenProfile: () => void;
 }
@@ -17,15 +20,18 @@ interface TopBarProps {
 const LANGUAGES: readonly LanguageType[] = ['en', 'hi', 'hinglish'];
 
 /**
- * Sticky translucent glass navigation bar with city search, saved-city pills,
- * browser geolocation trigger, instant language switcher, and profile trigger.
+ * Sticky translucent glass navigation bar with Explore search, Live Location,
+ * Saved Places pills, language switcher, and Google Sign-In / Profile controls.
  */
 export function TopBar({
   profile,
+  savedPlaces,
   activeTarget,
   isLoading,
-  onSelectCity,
+  onExploreCity,
+  onSelectSavedPlace,
   onUseGeolocation,
+  onOpenPlacesModal,
   onChangeLanguage,
   onOpenProfile,
 }: TopBarProps): JSX.Element {
@@ -48,7 +54,7 @@ export function TopBar({
       return;
     }
     setGeoError('');
-    onSelectCity(trimmed);
+    onExploreCity(trimmed);
     setSearchInput('');
   };
 
@@ -61,8 +67,10 @@ export function TopBar({
     onUseGeolocation();
   };
 
-  const activeCityLower =
-    activeTarget.kind === 'city' ? activeTarget.city.toLowerCase() : '';
+  const activeExploreLower =
+    activeTarget.kind === 'explore' ? activeTarget.city.toLowerCase() : '';
+  const activePlaceId =
+    activeTarget.kind === 'saved_place' ? activeTarget.place.id : '';
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/10 bg-slate-950/80 backdrop-blur-xl">
@@ -184,14 +192,14 @@ export function TopBar({
             className="flex flex-1 items-center gap-2 sm:max-w-sm"
           >
             <label htmlFor="topbar-city-search" className="sr-only">
-              Search city
+              Explore any city
             </label>
             <input
               id="topbar-city-search"
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search any city (e.g. Jaipur, Patna)"
+              placeholder="Explore any city (e.g. Jaipur, Patna)"
               className="w-full rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-400/20"
             />
             <button
@@ -199,27 +207,31 @@ export function TopBar({
               disabled={isLoading || searchInput.trim() === ''}
               className="shrink-0 rounded-lg bg-teal-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
             >
-              Go
+              Explore
             </button>
             <button
               type="button"
               onClick={handleNearMe}
               disabled={isLoading}
               title="Use your current GPS location"
-              className="shrink-0 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-teal-400/50 hover:text-white disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+              className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
+                activeTarget.kind === 'live'
+                  ? 'border-teal-400 bg-teal-400/20 text-teal-200'
+                  : 'border-white/15 bg-white/5 text-slate-200 hover:border-teal-400/50 hover:text-white'
+              }`}
             >
               Near me
             </button>
           </form>
 
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {profile.savedCities.map((savedCity) => {
-              const isSelected = activeCityLower === savedCity.toLowerCase();
+            {savedPlaces.map((place) => {
+              const isSelected = activePlaceId === place.id;
               return (
                 <button
-                  key={savedCity}
+                  key={place.id}
                   type="button"
-                  onClick={() => onSelectCity(savedCity)}
+                  onClick={() => onSelectSavedPlace(place)}
                   disabled={isLoading}
                   className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
                     isSelected
@@ -227,10 +239,39 @@ export function TopBar({
                       : 'border-white/10 bg-white/5 text-slate-300 hover:border-white/25 hover:text-white'
                   }`}
                 >
-                  {savedCity}
+                  {place.label}
                 </button>
               );
             })}
+
+            {savedPlaces.length === 0 &&
+              profile.savedCities.map((savedCity) => {
+                const isSelected =
+                  activeExploreLower === savedCity.toLowerCase();
+                return (
+                  <button
+                    key={savedCity}
+                    type="button"
+                    onClick={() => onExploreCity(savedCity)}
+                    disabled={isLoading}
+                    className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
+                      isSelected
+                        ? 'border-teal-400 bg-teal-400/20 text-teal-200'
+                        : 'border-white/10 bg-white/5 text-slate-300 hover:border-white/25 hover:text-white'
+                    }`}
+                  >
+                    {savedCity}
+                  </button>
+                );
+              })}
+
+            <button
+              type="button"
+              onClick={onOpenPlacesModal}
+              className="shrink-0 rounded-full border border-dashed border-white/25 px-3 py-1 text-xs font-medium text-teal-300 hover:border-teal-400 hover:bg-teal-400/10"
+            >
+              + Places
+            </button>
           </div>
         </div>
 
