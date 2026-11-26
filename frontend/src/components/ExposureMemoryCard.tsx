@@ -25,6 +25,15 @@ const SYMPTOM_OPTIONS: readonly { value: SymptomType; label: string }[] = [
 
 const MINUTE_PRESETS: readonly number[] = [15, 30, 60, 120];
 
+function formatSymptomLabel(slug: string): string {
+  const matched = SYMPTOM_OPTIONS.find((opt) => opt.value === slug);
+  if (matched !== undefined) {
+    return matched.label;
+  }
+  const spaced = slug.replace(/_/g, ' ').trim();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
 function getBarColor(naqi: number): string {
   if (naqi <= 100) {
     return 'bg-emerald-400';
@@ -322,7 +331,7 @@ export function ExposureMemoryCard({
             <div className="mt-3 rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
               Recent symptoms:{' '}
               <span className="font-medium">
-                {summary.recent_symptoms.join(', ')}
+                {summary.recent_symptoms.map(formatSymptomLabel).join(', ')}
               </span>
             </div>
           )}

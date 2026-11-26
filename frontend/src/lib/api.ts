@@ -27,6 +27,9 @@ async function extractErrorMessage(
   response: Response,
   fallbackMessage: string,
 ): Promise<string> {
+  if (response.status === 429) {
+    return 'Too many requests — please wait a moment before refreshing your plan.';
+  }
   try {
     const body: unknown = await response.json();
     if (isApiErrorEnvelope(body)) {

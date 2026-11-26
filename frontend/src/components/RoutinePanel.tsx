@@ -35,6 +35,32 @@ function extractPhoneHref(entry: string): string | null {
   return match !== null ? `tel:${match[1].replace(/-/g, '')}` : null;
 }
 
+function buildSafetyBriefText(plan: PlanResponse): string {
+  const { conditions } = plan;
+  const whoText =
+    conditions.naqi.who_pm25_multiple !== null
+      ? `${conditions.naqi.who_pm25_multiple}x WHO 24h guideline`
+      : 'WHO ratio unavailable';
+  const bestWin = conditions.hourly_window.best_outdoor_window;
+  const bestWindowText =
+    bestWin !== null
+      ? `${bestWin.start_time} to ${bestWin.end_time} (~${bestWin.avg_pm25} ug/m3)`
+      : 'Prefer midday hours';
+  const topAction =
+    plan.routine_blocks[0]?.action ??
+    plan.indoor_actions[0] ??
+    conditions.safety.ventilation_guidance;
+
+  return [
+    `VayuSaathi Safety Brief — ${conditions.location.name}`,
+    `CPCB NAQI: ${conditions.naqi.index} (${conditions.naqi.category}) | ${whoText}`,
+    `Mask tier: ${conditions.safety.mask_tier.replace(/_/g, ' ')}`,
+    `Best outdoor window: ${bestWindowText}`,
+    `Top action: ${topAction}`,
+    'Not medical advice. Consult a doctor for active symptoms or high-risk conditions.',
+  ].join('\n');
+}
+
 /**
  * Interactive daily routine panel with check-off progress bar, indoor defense
  * checklist, 3D flip myth-buster cards, and clickable Indian emergency numbers.
@@ -47,6 +73,17 @@ export function RoutinePanel({
     {},
   );
   const [flippedMyths, setFlippedMyths] = useState<Record<number, boolean>>({});
+  const [copiedBrief, setCopiedBrief] = useState<boolean>(false);
+
+  const handleCopyBrief = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(buildSafetyBriefText(plan));
+      setCopiedBrief(true);
+      window.setTimeout(() => setCopiedBrief(false), 2000);
+    } catch {
+      setCopiedBrief(false);
+    }
+  };
 
   const totalBlocks = plan.routine_blocks.length;
   const completedCount = plan.routine_blocks.filter(
@@ -81,11 +118,20 @@ export function RoutinePanel({
           >
             {greeting}
           </h2>
-          <span className="rounded-full border border-white/15 bg-slate-900/80 px-3 py-1 font-mono text-xs text-teal-300">
-            {plan.is_ai_fallback
-              ? `Fallback: ${plan.model_used}`
-              : `Grounded: ${plan.model_used}`}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyBrief()}
+              className="rounded-full border border-teal-400/35 bg-teal-500/10 px-3 py-1 text-xs font-semibold text-teal-200 transition hover:bg-teal-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+            >
+              {copiedBrief ? 'Copied!' : 'Copy safety brief'}
+            </button>
+            <span className="rounded-full border border-white/15 bg-slate-900/80 px-3 py-1 font-mono text-xs text-teal-300">
+              {plan.is_ai_fallback
+                ? `Fallback: ${plan.model_used}`
+                : `Grounded: ${plan.model_used}`}
+            </span>
+          </div>
         </div>
 
         <p className="mt-3 rounded-xl border border-white/10 bg-slate-900/60 p-3.5 text-sm leading-relaxed text-slate-200">

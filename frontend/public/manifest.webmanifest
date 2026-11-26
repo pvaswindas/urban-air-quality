@@ -1,0 +1,16 @@
+{
+  "name": "VayuSaathi",
+  "short_name": "VayuSaathi",
+  "description": "India-first urban air quality and winter health assistant.",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#020617",
+  "background_color": "#020617",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
