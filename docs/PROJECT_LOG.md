@@ -13,3 +13,10 @@
 2. **Why they were selected:** Enabled non-blocking OpenAQ v3 + Open-Meteo ingestion with 15-minute coordinate-rounded caching, deterministic CPCB NAQI and cold/CO safety rules, and fully isolated `respx`-mocked tests.
 3. **Prompt & design notes:** Kept `naqi.py` and `rules.py` pure and deterministic; added graceful OpenAQ-to-Open-Meteo fallback with explicit `"modelled_estimate"` provenance tagging and `is_fallback` flag.
 4. **GenAI vs. human verification:** GenAI implemented the schemas, NAQI calculator, safety rule engine, API clients, `/api/v1/conditions` router, and 26 new unit/API tests; all Ruff, strict `mypy`, and `pytest` coverage checks (92.83%) passed locally.
+
+## 2026-11-26 — Cloud Run CD workflow and Starlette 422 cleanup
+
+1. **Tools used:** GitHub Actions (`workflow_run`, `workflow_dispatch`), `google-github-actions/auth@v3` (Workload Identity Federation), `google-github-actions/setup-gcloud@v3`, PyYAML, Ruff, `mypy`, and `pytest`.
+2. **Why they were selected:** Separated deployment from CI so Cloud Run (`asia-south1`) deploys only after `CI` succeeds on `main` (or via manual dispatch) without hardcoding credentials or overwriting Cloud Run env/secret bindings.
+3. **Prompt & design notes:** Replaced deprecated `HTTP_422_UNPROCESSABLE_ENTITY` with `HTTP_422_UNPROCESSABLE_CONTENT` in `backend/app/core/errors.py` to eliminate the Starlette deprecation warning.
+4. **GenAI vs. human verification:** GenAI authored `.github/workflows/cd.yml` and updated `errors.py`; YAML syntax, Ruff, strict `mypy`, and all 29 `pytest` cases (92.83% coverage) passed locally.
