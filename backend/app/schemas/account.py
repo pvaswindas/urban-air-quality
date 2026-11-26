@@ -298,3 +298,67 @@ class MigrateGuestRequest(BaseModel):
     """
 
     guest_id: str
+
+
+class PlaceTimelineStop(BaseModel):
+    """Single stop in the user's multi-place daily air quality timeline.
+
+    Attributes:
+        place_id: SavedPlace identifier.
+        label: Place display label (e.g. Home, Office).
+        category: Place category.
+        city: City name.
+        time_window: Formatted 12-hour visiting window or 'Now'.
+        naqi: Expected or current CPCB NAQI score (0-500).
+        naqi_category: Official CPCB NAQI category label.
+        pm2_5: Expected or current PM2.5 concentration (ug/m3).
+        temp_c: Expected or current temperature in degrees Celsius.
+        mask_needed: True when N95/FFP2 protection is advised for this stop.
+        guidance: Concise 1-line guidance for this place and time window.
+    """
+
+    place_id: str
+    label: str
+    category: str
+    city: str
+    time_window: str
+    naqi: int = Field(ge=0, le=500)
+    naqi_category: str
+    pm2_5: float
+    temp_c: float
+    mask_needed: bool
+    guidance: str
+
+
+class TravelAlert(BaseModel):
+    """Contextual travel comparison when live GPS is >30 km away from Home.
+
+    Attributes:
+        away_from_home: True when user is >30 km from their saved Home place.
+        home_label: Label of the saved Home place.
+        home_city: City of the saved Home place.
+        home_naqi: Current NAQI at Home.
+        current_naqi: Current NAQI at the user's live location.
+        distance_km: Great-circle distance from Home in km.
+        summary: Plain-English comparison between current location and Home.
+    """
+
+    away_from_home: bool
+    home_label: str
+    home_city: str
+    home_naqi: int = Field(ge=0, le=500)
+    current_naqi: int = Field(ge=0, le=500)
+    distance_km: float
+    summary: str
+
+
+class TimelineResponse(BaseModel):
+    """Response payload for GET /api/v1/account/timeline.
+
+    Attributes:
+        stops: Chronologically sorted air quality stops across saved places.
+        travel_alert: Optional travel alert when away from saved Home.
+    """
+
+    stops: list[PlaceTimelineStop] = Field(default_factory=list)
+    travel_alert: TravelAlert | None = None
