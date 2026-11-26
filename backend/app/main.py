@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.core.config import REPO_ROOT, get_settings
 from app.core.errors import register_exception_handlers
-from app.routers import health
+from app.routers import conditions, health
 
 logging.basicConfig(
     level=logging.INFO,
@@ -84,6 +84,7 @@ def create_app(frontend_dist_dir: Path | None = None) -> FastAPI:
     )
     register_exception_handlers(application)
     application.include_router(health.router, prefix="/api/v1")
+    application.include_router(conditions.router, prefix="/api/v1")
 
     dist_dir = (
         frontend_dist_dir
