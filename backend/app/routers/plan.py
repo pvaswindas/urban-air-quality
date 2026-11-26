@@ -5,9 +5,15 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.config import Settings, get_settings
+from app.schemas.memory import SevenDaySummary
 from app.schemas.plan import PlanRequest, PlanResponse
 from app.services.air_client import ExternalAirQualityError
 from app.services.conditions_service import InvalidLocationError, build_conditions
+from app.services.memory_store import (
+    InvalidUserIdError,
+    get_memory_store,
+    validate_user_id,
+)
 from app.services.planner import generate_daily_plan
 from app.services.weather_client import ExternalWeatherError, LocationNotFoundError
 
@@ -55,10 +61,25 @@ async def create_plan(
             detail=str(exc),
         ) from exc
 
+    memory_summary: SevenDaySummary | None = None
+    if payload.user_id is not None and payload.user_id.strip():
+        try:
+            valid_user_id = validate_user_id(payload.user_id.strip())
+        except InvalidUserIdError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(exc),
+            ) from exc
+        store = get_memory_store(settings)
+        user_memory = await store.get_memory(valid_user_id)
+        if user_memory.summary.days_logged > 0:
+            memory_summary = user_memory.summary
+
     return await generate_daily_plan(
         request=payload,
         conditions=conditions,
         gemini_api_key=settings.gemini_api_key,
         primary_model=settings.gemini_primary_model,
         fallback_model=settings.gemini_fallback_model,
+        memory_summary=memory_summary,
     )
