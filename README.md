@@ -1,29 +1,36 @@
 # VayuSaathi
 
-VayuSaathi is an India-first urban air quality and winter health assistant built with FastAPI, React, TypeScript, and Tailwind CSS for Google Cloud Run (`asia-south1`).
+An India-first urban air quality and winter health assistant deployed on Google Cloud Run (`asia-south1`). VayuSaathi combines live ground-station telemetry, deterministic CPCB National Air Quality Index (NAQI) and winter carbon monoxide safety rules, 7-day exposure memory, and Gemini-grounded daily routine planning.
+
+**Live app:** [https://vayusaathi-276128606538.asia-south1.run.app/](https://vayusaathi-276128606538.asia-south1.run.app/)
 
 ## Architecture
 
-- **Backend (`backend/`):** Python 3.12+ FastAPI service exposing `/api/v1/health`, standard JSON error envelopes (`{"error": {"code": "...", "message": "..."}}`), and static SPA serving when `frontend/dist` exists.
-- **Frontend (`frontend/`):** Mobile-first React 18 + TypeScript + Vite + Tailwind CSS v3 application that polls `/api/v1/health` with `aria-live="polite"` and displays a persistent non-medical-advice notice.
-- **Packaging (`Dockerfile`):** Multi-stage build using `node:20-slim` for `frontend/dist` and `python:3.12-slim` running Uvicorn as a non-root user on `0.0.0.0:${PORT:-8080}`.
-- **CI (`.github/workflows/ci.yml`):** Runs `ruff check`, `ruff format --check`, `mypy app`, `pytest --cov=app --cov-fail-under=80`, and `npm ci && npm run build`.
+```mermaid
+flowchart LR
+  UI["React 18 + TypeScript + Tailwind\n3D Canvas Atmosphere & Bento UI"] -->|POST /api/v1/plan\nGET /api/v1/memory| API["FastAPI on Cloud Run (asia-south1)\nRate Limiter + X-Request-ID + Security Headers"]
+  API --> AQ["OpenAQ v3 (25 km)\n+ Open-Meteo AQ Fallback"]
+  API --> WX["Open-Meteo Weather\n& Geocoding (15m TTL Cache)"]
+  API --> RULES["CPCB NAQI + WHO 2021\n& Cold/CO Safety Rules"]
+  API --> GENAI["Env-Driven Gemini Flash\nPrimary -> Fallback -> Deterministic"]
+  API --> DB["Firestore Native Mode\n(+ In-Memory Fallback)"]
+```
 
-## Environment variables
+## API endpoints
 
-Copy `.env.example` to `.env` for local development. `/api/v1/health` works with safe defaults and requires no live API keys.
-
-| Variable | Description | Default |
+| Method | Path | Description |
 | --- | --- | --- |
-| `APP_ENV` | Deployment environment name | `development` |
-| `GEMINI_API_KEY` | Google AI Studio API key | `""` |
-| `GEMINI_PRIMARY_MODEL` | Primary Gemini model ID | `gemini-3.8-flash` |
-| `GEMINI_FALLBACK_MODEL` | Fallback Gemini model ID | `gemini-3.5-flash-lite` |
-| `OPENAQ_API_KEY` | OpenAQ v3 API key | `""` |
-| `GCP_PROJECT_ID` | Google Cloud project ID | `""` |
-| `FIRESTORE_ENABLED` | Enable Firestore persistence | `false` |
+| `GET` | `/healthz` | Fast readiness check reporting storage and key configuration booleans |
+| `GET` | `/api/v1/health` | Service version, environment, and UTC timestamp |
+| `GET` | `/api/v1/conditions` | Live/fallback CPCB NAQI, WHO multiple, weather, 24h forecast, and safety flags |
+| `POST` | `/api/v1/plan` | Grounded daily safety routine tailored to profile, heating, and 7-day memory |
+| `GET` | `/api/v1/memory/{user_id}` | Synced profile and trailing 7-day exposure summary |
+| `PUT` | `/api/v1/memory/{user_id}/profile` | Save or update user preferences |
+| `POST` | `/api/v1/memory/{user_id}/checkin` | Log or update today's outdoor exposure and symptoms |
 
 ## Local development
+
+Copy `.env.example` to `.env` and fill in optional API keys (`GEMINI_API_KEY`, `OPENAQ_API_KEY`). The app runs cleanly with deterministic fallbacks when keys are omitted.
 
 ### Backend
 
@@ -38,7 +45,7 @@ uv pip install -e ".[dev]"
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -58,3 +65,8 @@ cd backend
 cd frontend
 npm run build
 ```
+
+## CI/CD & Cloud Run
+
+- **CI ([ci.yml](file:///home/aswin/code/urban-air-assistant/.github/workflows/ci.yml)):** Runs Ruff, strict `mypy`, `pytest` (≥80% coverage), and `npm run build` on pushes and pull requests.
+- **CD ([cd.yml](file:///home/aswin/code/urban-air-assistant/.github/workflows/cd.yml)):** Deploys the single multi-stage Docker container to Cloud Run (`asia-south1`) via Workload Identity Federation after `CI` succeeds on `main`, preserving Cloud Run environment variables and Secret Manager bindings.

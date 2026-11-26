@@ -41,3 +41,10 @@
 2. **Why they were selected:** Enabled anonymous UUID-keyed 7-day exposure and symptom memory with zero login friction, automatic in-memory fallback when `FIRESTORE_ENABLED=false`, and grounded routine adaptation.
 3. **Prompt & design notes:** Added `MemoryStore` protocol (`FirestoreMemoryStore` + `InMemoryStore`), `/api/v1/memory/{user_id}` REST endpoints with regex `user_id` validation, `SEVEN_DAY_MEMORY` grounding in `planner.py`, and `ExposureMemoryCard.tsx` with 1-tap check-ins and a 7-day NAQI exposure strip.
 4. **GenAI vs. human verification:** GenAI authored the memory schemas, store, router, planner memory grounding, `test_memory_api.py`, and frontend check-in UI; all backend checks (39 passed, 89.83% coverage) and `npm run build` passed locally.
+
+## 2026-11-27 — Build Step 7: Production hardening, UI polish, and portfolio README
+
+1. **Tools used:** Python `time.monotonic()` + `collections.deque` sliding-window rate limiter, FastAPI HTTP middleware, Google Cloud Logging JSON log formatting, SVG/Web Manifest PWA assets, Ruff, `mypy`, and `pytest`.
+2. **Why they were selected:** Protected `POST /api/v1/plan` from quota abuse with zero external dependencies, enabled traceable Cloud Run logs via `X-Request-ID`, and improved shareability and mobile polish.
+3. **Prompt & design notes:** Added `SlidingWindowRateLimiter` (15/min on `/api/v1/plan`, 60/min on `/api/v1/conditions` and `/api/v1/memory/*`), `GET /healthz`, security headers, clean symptom formatting, 1-click "Copy safety brief", friendly 429 cooldown handling, and a portfolio-ready root `README.md`.
+4. **GenAI vs. human verification:** GenAI implemented all hardening, UI polish, and documentation updates; backend checks and `npm run build` passed locally.
