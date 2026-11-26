@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AtmosphereCanvas } from './components/AtmosphereCanvas';
 import { ExposureMemoryCard } from './components/ExposureMemoryCard';
 import { ForecastStrip } from './components/ForecastStrip';
+import { MobileNav, type MobileTabKey } from './components/MobileNav';
 import { OnboardingModal } from './components/OnboardingModal';
 import { PlacesModal } from './components/PlacesModal';
 import { ProfileDrawer } from './components/ProfileDrawer';
@@ -115,6 +116,14 @@ export function App(): JSX.Element {
   const [isSetupOpen, setIsSetupOpen] = useState<boolean>(false);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
   const [accountSetup, setAccountSetup] = useState<UserSetup | null>(null);
+
+  const activeMobileTab: MobileTabKey = isPlacesOpen
+    ? 'places'
+    : isSetupOpen
+      ? 'household'
+      : isDrawerOpen
+        ? 'profile'
+        : 'today';
 
   const [activeTarget, setActiveTarget] = useState<LocationTarget>(() => ({
     kind: 'explore',
@@ -378,9 +387,9 @@ export function App(): JSX.Element {
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 pt-6 pb-24 sm:px-6 md:pb-12">
         {activeTarget.kind === 'explore' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-400/25 bg-teal-500/10 px-4 py-2.5 text-xs text-teal-100">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal-400/20 bg-teal-500/10 px-4 py-2.5 text-xs text-teal-100">
             <span>
               Exploring <strong>{activeTarget.label}</strong>
             </span>
@@ -422,7 +431,7 @@ export function App(): JSX.Element {
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                   <section
                     aria-labelledby="hero-naqi-heading"
-                    className="bento-tilt relative min-h-[260px] overflow-hidden rounded-2xl border border-white/10 bg-slate-900/60 p-5 backdrop-blur-md lg:col-span-5"
+                    className="surface-card relative min-h-[260px] overflow-hidden rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6 lg:col-span-5"
                   >
                     <AtmosphereCanvas
                       naqiIndex={conditions.naqi.index}
@@ -463,7 +472,7 @@ export function App(): JSX.Element {
                           CPCB NAQI
                         </p>
                         <div className="mt-1 flex flex-wrap items-baseline gap-3">
-                          <span className="text-5xl font-extrabold tracking-tight text-white sm:text-6xl">
+                          <span className="tabular-nums text-5xl font-extrabold tracking-tight text-white sm:text-6xl">
                             {conditions.naqi.index}
                           </span>
                           <span
@@ -474,13 +483,13 @@ export function App(): JSX.Element {
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-xs">
-                        <span className="font-semibold text-teal-300">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-slate-950/60 px-3.5 py-2.5 text-xs">
+                        <span className="tabular-nums font-semibold text-teal-300">
                           {conditions.naqi.who_pm25_multiple !== null
                             ? `${conditions.naqi.who_pm25_multiple}× WHO 2021`
                             : 'WHO ratio N/A'}
                         </span>
-                        <span className="text-slate-300">
+                        <span className="tabular-nums text-slate-300">
                           PM2.5:{' '}
                           {conditions.pollutants.pm2_5 !== null
                             ? `${conditions.pollutants.pm2_5} µg/m³`
@@ -526,7 +535,7 @@ export function App(): JSX.Element {
         </div>
       </main>
 
-      <footer className="border-t border-white/10 bg-slate-950/80">
+      <footer className="border-t border-white/[0.08] bg-slate-950/80 pb-20 md:pb-0">
         <div className="mx-auto max-w-6xl px-4 py-4 sm:px-6">
           <p className="text-xs leading-relaxed text-slate-400">
             <strong className="font-semibold text-slate-200">
@@ -538,6 +547,31 @@ export function App(): JSX.Element {
           </p>
         </div>
       </footer>
+
+      <MobileNav
+        activeTab={activeMobileTab}
+        onSelectToday={() => {
+          setIsPlacesOpen(false);
+          setIsSetupOpen(false);
+          setIsDrawerOpen(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenPlaces={() => {
+          setIsSetupOpen(false);
+          setIsDrawerOpen(false);
+          setIsPlacesOpen(true);
+        }}
+        onOpenHousehold={() => {
+          setIsPlacesOpen(false);
+          setIsDrawerOpen(false);
+          setIsSetupOpen(true);
+        }}
+        onOpenProfile={() => {
+          setIsPlacesOpen(false);
+          setIsSetupOpen(false);
+          setIsDrawerOpen(true);
+        }}
+      />
 
       {showOnboarding && (
         <OnboardingModal

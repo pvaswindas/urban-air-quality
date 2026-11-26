@@ -99,10 +99,11 @@ export function ProfileDrawer({
       role="dialog"
       aria-modal="true"
       aria-labelledby="drawer-title"
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/75 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/75 backdrop-blur-sm sm:items-stretch sm:justify-end"
     >
-      <div className="flex h-full w-full max-w-md flex-col border-l border-white/15 bg-slate-900 text-slate-100 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+      <div className="flex max-h-[90vh] w-full flex-col rounded-t-3xl border-t border-white/[0.08] bg-slate-900 text-slate-100 shadow-2xl sm:h-full sm:max-h-none sm:max-w-md sm:rounded-none sm:border-l sm:border-t-0">
+        <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-white/20 sm:hidden" />
+        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
           <h2 id="drawer-title" className="text-base font-bold text-white">
             Profile &amp; preferences
           </h2>

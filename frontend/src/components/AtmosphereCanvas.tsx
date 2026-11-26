@@ -133,18 +133,18 @@ export function AtmosphereCanvas({
       const cy = height / 2;
       const fov = 260;
 
-      // Ambient atmospheric orb glow
+      // Restrained ambient atmospheric orb glow for WCAG AA foreground contrast
       const orbRadius = Math.min(width, height) * 0.44;
       const grad = ctx.createRadialGradient(
-        cx + pointerRef.current.x * 14,
-        cy + pointerRef.current.y * 14,
+        cx + pointerRef.current.x * 10,
+        cy + pointerRef.current.y * 10,
         orbRadius * 0.1,
         cx,
         cy,
         orbRadius,
       );
-      grad.addColorStop(0, `rgba(${palette.glowRgb}, 0.28)`);
-      grad.addColorStop(0.6, `rgba(${palette.primaryRgb}, 0.09)`);
+      grad.addColorStop(0, `rgba(${palette.glowRgb}, 0.18)`);
+      grad.addColorStop(0.6, `rgba(${palette.primaryRgb}, 0.06)`);
       grad.addColorStop(1, 'rgba(2, 6, 23, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -176,7 +176,7 @@ export function AtmosphereCanvas({
         const sx = cx + x1 * depth;
         const sy = cy + y2 * depth;
         const size = Math.max(0.7, p.radius * depth);
-        const alpha = Math.min(0.85, Math.max(0.15, depth * 0.72));
+        const alpha = Math.min(0.45, Math.max(0.1, depth * 0.42));
 
         const rgb = p.isIce
           ? '186, 230, 253'

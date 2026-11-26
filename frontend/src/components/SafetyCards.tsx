@@ -63,7 +63,7 @@ export function VerdictCard({
   const verdict = getVerdict(naqi.index);
 
   return (
-    <div className="bento-tilt flex h-full flex-col justify-between rounded-2xl border border-white/10 bg-white/[0.04] p-5 backdrop-blur-md">
+    <div className="surface-card flex h-full flex-col justify-between rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6">
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span
@@ -71,44 +71,44 @@ export function VerdictCard({
           >
             {verdict.label}
           </span>
-          <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-medium text-slate-200">
+          <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-slate-200">
             {MASK_LABELS[safety.mask_tier]}
           </span>
         </div>
 
-        <p className="mt-3 text-sm leading-relaxed text-slate-200">
+        <p className="mt-3.5 text-sm leading-relaxed text-slate-200">
           {verdict.detail}
         </p>
 
         <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <div className="rounded-xl border border-white/10 bg-slate-900/60 p-2.5">
+          <div className="rounded-2xl border border-white/[0.08] bg-slate-950/50 p-3">
             <dt className="text-[11px] text-slate-400">Temp</dt>
-            <dd className="mt-0.5 text-base font-bold text-white">
+            <dd className="tabular-nums mt-0.5 text-base font-bold text-white">
               {weather.temp_c}°C
             </dd>
           </div>
-          <div className="rounded-xl border border-white/10 bg-slate-900/60 p-2.5">
+          <div className="rounded-2xl border border-white/[0.08] bg-slate-950/50 p-3">
             <dt className="text-[11px] text-slate-400">Feels like</dt>
-            <dd className="mt-0.5 text-base font-bold text-white">
+            <dd className="tabular-nums mt-0.5 text-base font-bold text-white">
               {weather.feels_like_c}°C
             </dd>
           </div>
-          <div className="rounded-xl border border-white/10 bg-slate-900/60 p-2.5">
+          <div className="rounded-2xl border border-white/[0.08] bg-slate-950/50 p-3">
             <dt className="text-[11px] text-slate-400">Humidity</dt>
-            <dd className="mt-0.5 text-base font-bold text-white">
+            <dd className="tabular-nums mt-0.5 text-base font-bold text-white">
               {weather.humidity_pct}%
             </dd>
           </div>
-          <div className="rounded-xl border border-white/10 bg-slate-900/60 p-2.5">
+          <div className="rounded-2xl border border-white/[0.08] bg-slate-950/50 p-3">
             <dt className="text-[11px] text-slate-400">Wind</dt>
-            <dd className="mt-0.5 text-base font-bold text-white">
+            <dd className="tabular-nums mt-0.5 text-base font-bold text-white">
               {weather.wind_kph} km/h
             </dd>
           </div>
         </dl>
       </div>
 
-      <div className="mt-4 rounded-xl border border-white/10 bg-slate-900/70 p-3">
+      <div className="mt-4 rounded-2xl border border-white/[0.08] bg-slate-950/50 p-3.5">
         <p className="text-xs font-semibold text-teal-300">
           Ventilation window
         </p>
@@ -208,7 +208,7 @@ export function HouseholdShield({
   return (
     <section
       aria-labelledby="household-protection-heading"
-      className="bento-tilt rounded-2xl border border-white/10 bg-white/[0.04] p-4 backdrop-blur-md sm:p-5"
+      className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
     >
       <h2
         id="household-protection-heading"
@@ -216,13 +216,13 @@ export function HouseholdShield({
       >
         Household protection
       </h2>
-      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-3 flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible lg:grid-cols-3">
         {memberAlerts.map((alert) => {
           const meta = ALERT_BADGE_META[alert.status];
           return (
             <div
               key={`${alert.member_name}-${alert.relationship}`}
-              className="rounded-xl border border-white/10 bg-slate-900/60 p-3.5"
+              className="min-w-[230px] shrink-0 rounded-2xl border border-white/[0.08] bg-slate-950/50 p-3.5 sm:min-w-0 sm:shrink"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-white">

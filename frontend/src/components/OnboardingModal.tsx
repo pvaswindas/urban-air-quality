@@ -68,9 +68,10 @@ export function OnboardingModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="onboarding-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-0 backdrop-blur-md sm:items-center sm:p-4"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-white/15 bg-slate-900 p-6 text-slate-100 shadow-2xl">
+      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-white/[0.08] bg-slate-900 p-6 text-slate-100 shadow-2xl sm:rounded-2xl">
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20 sm:hidden" />
         <div className="flex items-center justify-between">
           <span className="rounded-full bg-teal-400/15 px-3 py-1 text-xs font-semibold text-teal-300">
             Step {step} of 2

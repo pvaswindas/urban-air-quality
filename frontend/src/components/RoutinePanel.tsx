@@ -109,7 +109,7 @@ export function RoutinePanel({
     <div className="space-y-6">
       <section
         aria-labelledby="routine-heading"
-        className="rounded-2xl border border-white/10 bg-white/[0.04] p-4 backdrop-blur-md sm:p-6"
+        className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
@@ -210,7 +210,7 @@ export function RoutinePanel({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section
           aria-labelledby="indoor-defense-heading"
-          className="bento-tilt rounded-2xl border border-white/10 bg-white/[0.04] p-5 backdrop-blur-md"
+          className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
         >
           <h3
             id="indoor-defense-heading"
@@ -235,7 +235,7 @@ export function RoutinePanel({
 
         <section
           aria-labelledby="myth-busters-heading"
-          className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 backdrop-blur-md"
+          className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
         >
           <div className="flex items-center justify-between gap-2">
             <h3

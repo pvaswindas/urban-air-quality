@@ -75,13 +75,13 @@ export function TopBar({
     activeTarget.kind === 'saved_place' ? activeTarget.place.id : '';
 
   return (
-    <header className="sticky top-0 z-30 border-b border-white/10 bg-slate-950/80 backdrop-blur-xl">
+    <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-slate-950/80 backdrop-blur-xl">
       <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <span
               aria-hidden="true"
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-500 text-sm font-bold text-slate-950 shadow-lg shadow-teal-500/20"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-500 text-sm font-bold text-slate-950 shadow-md shadow-teal-500/15"
             >
               VS
             </span>
@@ -89,17 +89,17 @@ export function TopBar({
               <h1 className="text-base font-bold tracking-tight text-white sm:text-lg">
                 VayuSaathi
               </h1>
-              <p className="text-[11px] text-slate-400">
-                Urban air &amp; winter health
+              <p className="hidden text-[11px] text-slate-400 sm:block">
+                Air &amp; winter health companion
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <div
               role="group"
               aria-label="Select response language"
-              className="inline-flex rounded-lg border border-white/10 bg-white/5 p-0.5"
+              className="inline-flex rounded-lg border border-white/[0.08] bg-white/[0.04] p-0.5"
             >
               {LANGUAGES.map((lang) => {
                 const active = profile.language === lang;
@@ -110,7 +110,7 @@ export function TopBar({
                     onClick={() => onChangeLanguage(lang)}
                     disabled={isLoading}
                     aria-pressed={active}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
+                    className={`rounded-md px-2 py-1 text-xs font-medium transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 sm:px-2.5 ${
                       active
                         ? 'bg-teal-400 text-slate-950'
                         : 'text-slate-300 hover:text-white'
@@ -125,7 +125,7 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenSetupModal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-teal-400/35 bg-teal-500/10 px-3 py-1.5 text-xs font-semibold text-teal-200 transition hover:bg-teal-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+              className="hidden items-center gap-1.5 rounded-lg border border-teal-400/30 bg-teal-500/10 px-3 py-1.5 text-xs font-semibold text-teal-200 transition-colors duration-200 hover:bg-teal-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 md:inline-flex"
             >
               My Setup
             </button>
@@ -133,7 +133,7 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenProfile}
-              className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:border-white/30 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+              className="hidden items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition-colors duration-200 hover:border-white/25 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 md:inline-flex"
             >
               <span className="max-w-[100px] truncate font-semibold">
                 {profile.displayName.trim() !== ''
@@ -149,7 +149,7 @@ export function TopBar({
               <button
                 type="button"
                 onClick={() => void signInWithGoogle()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-950 transition-colors duration-200 hover:bg-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 sm:px-3"
               >
                 Sign in with Google
               </button>

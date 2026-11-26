@@ -59,7 +59,7 @@ export function ForecastStrip({
   return (
     <section
       aria-labelledby="forecast-heading"
-      className="bento-tilt rounded-2xl border border-white/10 bg-white/[0.04] p-4 backdrop-blur-md sm:p-6"
+      className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
