@@ -2,13 +2,14 @@
 
 import logging
 import re
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from google.cloud import firestore
 
 from app.core.config import Settings
-from app.schemas.account import UserSetup
+from app.schemas.account import SavedPlace, SavedPlaceCreate, UserSetup
 from app.schemas.memory import (
     CheckInRecord,
     CheckInRequest,
@@ -27,6 +28,14 @@ _store_instance: "MemoryStore | None" = None
 
 class InvalidUserIdError(ValueError):
     """Raised when user_id fails strict format validation."""
+
+
+class PlaceNotFoundError(KeyError):
+    """Raised when a requested saved place ID does not exist."""
+
+
+class TooManyPlacesError(ValueError):
+    """Raised when adding a place would exceed the 10-place limit."""
 
 
 def validate_user_id(user_id: str) -> str:
@@ -141,8 +150,129 @@ class MemoryStore(Protocol):
         """Migrate setup and check-ins from guest_user_id to auth_user_id."""
         ...
 
+    async def list_places(self, user_id: str) -> list[SavedPlace]:
+        """List saved places for user_id."""
+        ...
 
-class InMemoryStore:
+    async def create_place(
+        self,
+        user_id: str,
+        payload: SavedPlaceCreate,
+    ) -> list[SavedPlace]:
+        """Create a saved place (max 10) and return the updated list."""
+        ...
+
+    async def update_place(
+        self,
+        user_id: str,
+        place_id: str,
+        payload: SavedPlaceCreate,
+    ) -> list[SavedPlace]:
+        """Update an existing saved place and return the updated list."""
+        ...
+
+    async def delete_place(
+        self,
+        user_id: str,
+        place_id: str,
+    ) -> list[SavedPlace]:
+        """Delete a saved place and return the updated list."""
+        ...
+
+
+def _build_place(payload: SavedPlaceCreate, forced_id: str | None = None) -> SavedPlace:
+    """Convert a SavedPlaceCreate payload into a SavedPlace with a guaranteed ID."""
+    place_id = (
+        forced_id or (payload.id.strip() if payload.id else "") or uuid.uuid4().hex[:12]
+    )
+    return SavedPlace(
+        id=place_id,
+        label=payload.label,
+        category=payload.category,
+        city=payload.city,
+        area_name=payload.area_name,
+        lat=payload.lat,
+        lon=payload.lon,
+        typical_start=payload.typical_start,
+        typical_end=payload.typical_end,
+    )
+
+
+class _PlacesMixin:
+    """Shared Saved Places CRUD operations built on get_setup/save_setup."""
+
+    async def get_setup(self, user_id: str) -> UserSetup | None:
+        """Fetch UserSetup for user_id (implemented by subclasses)."""
+        raise NotImplementedError
+
+    async def save_setup(self, user_id: str, setup: UserSetup) -> UserSetup:
+        """Persist UserSetup for user_id (implemented by subclasses)."""
+        raise NotImplementedError
+
+    async def list_places(self, user_id: str) -> list[SavedPlace]:
+        """Return all saved places for user_id."""
+        setup = await self.get_setup(user_id)
+        return list(setup.saved_places) if setup is not None else []
+
+    async def create_place(
+        self,
+        user_id: str,
+        payload: SavedPlaceCreate,
+    ) -> list[SavedPlace]:
+        """Append a new saved place (up to 10) and return the updated list."""
+        setup = await self.get_setup(user_id) or UserSetup()
+        if len(setup.saved_places) >= 10:
+            raise TooManyPlacesError("You can save at most 10 places.")
+        new_place = _build_place(payload)
+        updated_places = [*setup.saved_places, new_place]
+        saved = await self.save_setup(
+            user_id,
+            setup.model_copy(update={"saved_places": updated_places}),
+        )
+        return list(saved.saved_places)
+
+    async def update_place(
+        self,
+        user_id: str,
+        place_id: str,
+        payload: SavedPlaceCreate,
+    ) -> list[SavedPlace]:
+        """Update an existing saved place or raise PlaceNotFoundError."""
+        setup = await self.get_setup(user_id) or UserSetup()
+        updated_places: list[SavedPlace] = []
+        found = False
+        for existing in setup.saved_places:
+            if existing.id == place_id:
+                updated_places.append(_build_place(payload, forced_id=place_id))
+                found = True
+            else:
+                updated_places.append(existing)
+        if not found:
+            raise PlaceNotFoundError(f"Saved place '{place_id}' was not found.")
+        saved = await self.save_setup(
+            user_id,
+            setup.model_copy(update={"saved_places": updated_places}),
+        )
+        return list(saved.saved_places)
+
+    async def delete_place(
+        self,
+        user_id: str,
+        place_id: str,
+    ) -> list[SavedPlace]:
+        """Remove a saved place by ID or raise PlaceNotFoundError."""
+        setup = await self.get_setup(user_id) or UserSetup()
+        remaining = [p for p in setup.saved_places if p.id != place_id]
+        if len(remaining) == len(setup.saved_places):
+            raise PlaceNotFoundError(f"Saved place '{place_id}' was not found.")
+        saved = await self.save_setup(
+            user_id,
+            setup.model_copy(update={"saved_places": remaining}),
+        )
+        return list(saved.saved_places)
+
+
+class InMemoryStore(_PlacesMixin):
     """Thread-safe process-local memory store used when Firestore is disabled."""
 
     def __init__(self) -> None:
@@ -253,7 +383,7 @@ class InMemoryStore:
                     auth_checkins[date_key] = record
 
 
-class FirestoreMemoryStore:
+class FirestoreMemoryStore(_PlacesMixin):
     """Google Cloud Firestore (Native Mode) 7-day memory store."""
 
     def __init__(self, project_id: str = "") -> None:

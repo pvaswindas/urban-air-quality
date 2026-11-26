@@ -7,6 +7,7 @@ import httpx
 from cachetools import TTLCache
 
 from app.schemas.conditions import HourlyPm25Point, PollutantReadings
+from app.services.location import haversine_km
 
 logger = logging.getLogger(__name__)
 
@@ -30,12 +31,14 @@ class AirQualityBundle:
         hourly_pm25: 24-hour hourly PM2.5 forecast points.
         is_fallback: True if Open-Meteo AQ was used for current readings.
         data_sources: Provenance labels describing data origins.
+        sensor_distance_km: Haversine distance to matched OpenAQ station, if any.
     """
 
     pollutants: PollutantReadings
     hourly_pm25: list[HourlyPm25Point]
     is_fallback: bool
     data_sources: list[str]
+    sensor_distance_km: float | None = None
 
 
 def clear_air_cache() -> None:
@@ -100,7 +103,7 @@ async def _fetch_openaq_current(
     lat: float,
     lon: float,
     api_key: str,
-) -> PollutantReadings | None:
+) -> tuple[PollutantReadings, float | None] | None:
     """Query OpenAQ v3 for the nearest active station within 25 km.
 
     Args:
@@ -109,7 +112,7 @@ async def _fetch_openaq_current(
         api_key: OpenAQ v3 API key.
 
     Returns:
-        PollutantReadings if a valid station reading was found, otherwise None.
+        Tuple of (PollutantReadings, distance_km) if found, otherwise None.
     """
     if not api_key.strip():
         return None
@@ -150,7 +153,18 @@ async def _fetch_openaq_current(
 
                 parsed = _parse_openaq_pollutants(sensors, latest_results)
                 if parsed is not None:
-                    return parsed
+                    distance_km: float | None = None
+                    coords = station.get("coordinates")
+                    if isinstance(coords, dict):
+                        st_lat = coords.get("latitude")
+                        st_lon = coords.get("longitude")
+                        if isinstance(st_lat, (int, float)) and isinstance(
+                            st_lon, (int, float)
+                        ):
+                            distance_km = haversine_km(
+                                lat, lon, float(st_lat), float(st_lon)
+                            )
+                    return parsed, distance_km
     except httpx.HTTPError as exc:
         logger.warning(
             "OpenAQ v3 lookup failed for %.2f,%.2f (%s); falling back to Open-Meteo.",
@@ -257,10 +271,11 @@ async def fetch_air_quality(
     if cached is not None:
         return cached
 
-    openaq_readings = await _fetch_openaq_current(lat, lon, openaq_api_key)
+    openaq_match = await _fetch_openaq_current(lat, lon, openaq_api_key)
     meteo_readings, hourly_pm25 = await _fetch_open_meteo_aq(lat, lon)
 
-    if openaq_readings is not None:
+    if openaq_match is not None:
+        openaq_readings, sensor_distance_km = openaq_match
         bundle = AirQualityBundle(
             pollutants=openaq_readings,
             hourly_pm25=hourly_pm25,
@@ -269,6 +284,7 @@ async def fetch_air_quality(
                 "openaq_v3 (live_data)",
                 "open_meteo_air_quality (modelled_estimate)",
             ],
+            sensor_distance_km=sensor_distance_km,
         )
     else:
         bundle = AirQualityBundle(

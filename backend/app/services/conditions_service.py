@@ -85,9 +85,12 @@ async def build_conditions(
     )
 
     data_sources = [*air_bundle.data_sources, "open_meteo_weather"]
+    enriched_location = location.model_copy(
+        update={"sensor_distance_km": air_bundle.sensor_distance_km}
+    )
 
     return ConditionsResponse(
-        location=location,
+        location=enriched_location,
         pollutants=air_bundle.pollutants,
         naqi=naqi_result,
         weather=weather_bundle.snapshot,
