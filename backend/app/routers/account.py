@@ -10,11 +10,15 @@ from app.schemas.account import (
     AccountResponse,
     AuthConfigResponse,
     MigrateGuestRequest,
+    SavedPlace,
+    SavedPlaceCreate,
     UserSetup,
 )
 from app.services.memory_store import (
     InvalidUserIdError,
     MemoryStore,
+    PlaceNotFoundError,
+    TooManyPlacesError,
     get_memory_store,
     validate_user_id,
 )
@@ -142,3 +146,61 @@ async def post_migrate_guest(
         setup=setup,
         summary=memory.summary,
     )
+
+
+@router.get("/account/places", response_model=list[SavedPlace])
+async def get_saved_places(
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    store: Annotated[MemoryStore, Depends(_get_store)],
+) -> list[SavedPlace]:
+    """Return all saved places for the authenticated user or guest."""
+    return await store.list_places(actor.user_id)
+
+
+@router.post("/account/places", response_model=list[SavedPlace])
+async def post_saved_place(
+    payload: SavedPlaceCreate,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    store: Annotated[MemoryStore, Depends(_get_store)],
+) -> list[SavedPlace]:
+    """Create a new saved place (max 10) for the current actor."""
+    try:
+        return await store.create_place(actor.user_id, payload)
+    except TooManyPlacesError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.put("/account/places/{place_id}", response_model=list[SavedPlace])
+async def put_saved_place(
+    place_id: str,
+    payload: SavedPlaceCreate,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    store: Annotated[MemoryStore, Depends(_get_store)],
+) -> list[SavedPlace]:
+    """Update an existing saved place by ID."""
+    try:
+        return await store.update_place(actor.user_id, place_id, payload)
+    except PlaceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+
+@router.delete("/account/places/{place_id}", response_model=list[SavedPlace])
+async def delete_saved_place(
+    place_id: str,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    store: Annotated[MemoryStore, Depends(_get_store)],
+) -> list[SavedPlace]:
+    """Delete a saved place by ID."""
+    try:
+        return await store.delete_place(actor.user_id, place_id)
+    except PlaceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
