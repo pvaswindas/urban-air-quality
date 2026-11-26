@@ -118,20 +118,13 @@ export function RoutinePanel({
           >
             {greeting}
           </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopyBrief()}
-              className="rounded-full border border-teal-400/35 bg-teal-500/10 px-3 py-1 text-xs font-semibold text-teal-200 transition hover:bg-teal-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
-            >
-              {copiedBrief ? 'Copied!' : 'Copy safety brief'}
-            </button>
-            <span className="rounded-full border border-white/15 bg-slate-900/80 px-3 py-1 font-mono text-xs text-teal-300">
-              {plan.is_ai_fallback
-                ? `Fallback: ${plan.model_used}`
-                : `Grounded: ${plan.model_used}`}
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={() => void handleCopyBrief()}
+            className="rounded-full border border-teal-400/35 bg-teal-500/10 px-3 py-1 text-xs font-semibold text-teal-200 transition hover:bg-teal-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+          >
+            {copiedBrief ? 'Copied!' : 'Copy safety brief'}
+          </button>
         </div>
 
         <p className="mt-3 rounded-xl border border-white/10 bg-slate-900/60 p-3.5 text-sm leading-relaxed text-slate-200">
@@ -201,6 +194,13 @@ export function RoutinePanel({
                   {block.activity}
                 </p>
                 <p className="mt-1 text-sm text-slate-300">{block.action}</p>
+                {block.why_it_matters !== undefined &&
+                  block.why_it_matters !== null &&
+                  block.why_it_matters !== '' && (
+                    <p className="mt-1.5 text-xs text-teal-300/90">
+                      Why it matters: {block.why_it_matters}
+                    </p>
+                  )}
               </div>
             );
           })}

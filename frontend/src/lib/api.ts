@@ -11,6 +11,7 @@ import type {
   SavedPlace,
   SavedPlaceInput,
   SyncedProfile,
+  UserSetup,
 } from '../types/conditions';
 import type { ApiErrorEnvelope, HealthStatus } from '../types/health';
 
@@ -99,12 +100,14 @@ export async function fetchConditions(
 export async function generatePlan(
   payload: PlanRequest,
   signal?: AbortSignal,
+  authHeaders: Record<string, string> = {},
 ): Promise<PlanResponse> {
   const response = await fetch('/api/v1/plan', {
     method: 'POST',
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
+      ...authHeaders,
     },
     body: JSON.stringify(payload),
     signal,
@@ -407,4 +410,54 @@ export async function deleteSavedPlace(
 
   const data: unknown = await response.json();
   return data as SavedPlace[];
+}
+
+/**
+ * Fetches rich V1 UserSetup and 7-day summary from `/api/v1/account/me`.
+ */
+export async function fetchAccountMe(
+  authHeaders: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<AccountResponse> {
+  const response = await fetch('/api/v1/account/me', {
+    method: 'GET',
+    headers: { Accept: 'application/json', ...authHeaders },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not load your setup'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as AccountResponse;
+}
+
+/**
+ * Saves rich V1 UserSetup via `PUT /api/v1/account/setup`.
+ */
+export async function saveAccountSetup(
+  authHeaders: Record<string, string>,
+  setup: UserSetup,
+): Promise<AccountResponse> {
+  const response = await fetch('/api/v1/account/setup', {
+    method: 'PUT',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify(setup),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not save your setup'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as AccountResponse;
 }

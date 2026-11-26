@@ -13,6 +13,7 @@ interface TopBarProps {
   onSelectSavedPlace: (place: SavedPlace) => void;
   onUseGeolocation: () => void;
   onOpenPlacesModal: () => void;
+  onOpenSetupModal: () => void;
   onChangeLanguage: (language: LanguageType) => void;
   onOpenProfile: () => void;
 }
@@ -32,6 +33,7 @@ export function TopBar({
   onSelectSavedPlace,
   onUseGeolocation,
   onOpenPlacesModal,
+  onOpenSetupModal,
   onChangeLanguage,
   onOpenProfile,
 }: TopBarProps): JSX.Element {
@@ -119,6 +121,14 @@ export function TopBar({
                 );
               })}
             </div>
+
+            <button
+              type="button"
+              onClick={onOpenSetupModal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-teal-400/35 bg-teal-500/10 px-3 py-1.5 text-xs font-semibold text-teal-200 transition hover:bg-teal-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+            >
+              My Setup
+            </button>
 
             <button
               type="button"

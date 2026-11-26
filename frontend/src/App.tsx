@@ -6,9 +6,15 @@ import { OnboardingModal } from './components/OnboardingModal';
 import { PlacesModal } from './components/PlacesModal';
 import { ProfileDrawer } from './components/ProfileDrawer';
 import { RoutinePanel } from './components/RoutinePanel';
-import { ColdCoBanner, VerdictCard } from './components/SafetyCards';
+import {
+  ColdCoBanner,
+  HouseholdShield,
+  VerdictCard,
+} from './components/SafetyCards';
+import { SetupModal } from './components/SetupModal';
 import { TopBar } from './components/TopBar';
 import {
+  fetchAccountMe,
   fetchMemory,
   fetchSavedPlaces,
   generatePlan,
@@ -24,12 +30,14 @@ import {
   toSyncedProfile,
 } from './lib/profile';
 import type {
+  AccountResponse,
   ConditionsResponse,
   LanguageType,
   MemoryResponse,
   PlanRequest,
   PlanResponse,
   SavedPlace,
+  UserSetup,
 } from './types/conditions';
 import type { LocationTarget, UserProfile } from './types/profile';
 
@@ -92,7 +100,8 @@ function getTargetHeading(
  * Firebase Auth / Guest Mode, and shimmer loading states.
  */
 export function App(): JSX.Element {
-  const { activeUserId, authReady, getAuthHeaders } = useAuth();
+  const { activeUserId, authReady, isAuthenticated, getAuthHeaders } =
+    useAuth();
   const userId = activeUserId;
   const initialSaved = loadSavedProfile();
   const [profile, setProfile] = useState<UserProfile>(
@@ -103,7 +112,9 @@ export function App(): JSX.Element {
   );
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const [isPlacesOpen, setIsPlacesOpen] = useState<boolean>(false);
+  const [isSetupOpen, setIsSetupOpen] = useState<boolean>(false);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
+  const [accountSetup, setAccountSetup] = useState<UserSetup | null>(null);
 
   const [activeTarget, setActiveTarget] = useState<LocationTarget>(() => ({
     kind: 'explore',
@@ -143,7 +154,8 @@ export function App(): JSX.Element {
       };
 
       try {
-        const result = await generatePlan(payload, controller.signal);
+        const headers = await getAuthHeaders();
+        const result = await generatePlan(payload, controller.signal, headers);
         if (!controller.signal.aborted) {
           setPlan(result);
         }
@@ -164,7 +176,7 @@ export function App(): JSX.Element {
         }
       }
     },
-    [userId],
+    [userId, getAuthHeaders],
   );
 
   useEffect(() => {
@@ -183,14 +195,18 @@ export function App(): JSX.Element {
       });
 
     void getAuthHeaders()
-      .then((headers) => fetchSavedPlaces(headers, controller.signal))
-      .then((places) => {
+      .then(async (headers) => {
+        const [places, me] = await Promise.all([
+          fetchSavedPlaces(headers, controller.signal),
+          fetchAccountMe(headers, controller.signal),
+        ]);
         if (!controller.signal.aborted) {
           setSavedPlaces(places);
+          setAccountSetup(me.setup);
         }
       })
       .catch(() => {
-        // Saved places degrade gracefully if unavailable.
+        // Saved places and setup degrade gracefully if unavailable.
       });
 
     return () => {
@@ -327,6 +343,11 @@ export function App(): JSX.Element {
     void fetchPlanFor(activeTarget, profile);
   };
 
+  const handleSetupSaved = (updatedAccount: AccountResponse): void => {
+    setAccountSetup(updatedAccount.setup);
+    void fetchPlanFor(activeTarget, profile);
+  };
+
   const conditions = plan?.conditions ?? null;
   const homePlace = savedPlaces[0] ?? null;
 
@@ -343,6 +364,7 @@ export function App(): JSX.Element {
         onSelectSavedPlace={handleSelectSavedPlace}
         onUseGeolocation={handleUseGeolocation}
         onOpenPlacesModal={() => setIsPlacesOpen(true)}
+        onOpenSetupModal={() => setIsSetupOpen(true)}
         onChangeLanguage={handleLanguageChange}
         onOpenProfile={() => setIsDrawerOpen(true)}
       />
@@ -482,10 +504,13 @@ export function App(): JSX.Element {
                   weather={conditions.weather}
                 />
 
+                <HouseholdShield memberAlerts={plan.member_alerts ?? []} />
+
                 <ForecastStrip hourlyWindow={conditions.hourly_window} />
 
                 <ExposureMemoryCard
                   userId={userId}
+                  isAuthenticated={isAuthenticated}
                   conditions={conditions}
                   memory={memory}
                   onCheckInSuccess={handleCheckInSuccess}
@@ -537,6 +562,16 @@ export function App(): JSX.Element {
         onClose={() => setIsPlacesOpen(false)}
         onPlacesChanged={setSavedPlaces}
         onSelectPlace={handleSelectSavedPlace}
+      />
+
+      <SetupModal
+        isOpen={isSetupOpen}
+        initialSetup={accountSetup}
+        savedPlaces={savedPlaces}
+        language={profile.language}
+        displayName={profile.displayName}
+        onClose={() => setIsSetupOpen(false)}
+        onSaved={handleSetupSaved}
       />
     </div>
   );

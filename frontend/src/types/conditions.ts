@@ -143,6 +143,21 @@ export interface RoutineBlock {
   risk_level: RiskLevelType;
   action: string;
   mask_required: boolean;
+  why_it_matters?: string | null;
+}
+
+export type MemberAlertStatus =
+  | 'safe'
+  | 'caution'
+  | 'mask_needed'
+  | 'stay_indoors';
+
+/** Per-member deterministic household protection alert. */
+export interface MemberAlert {
+  member_name: string;
+  relationship: string;
+  status: MemberAlertStatus;
+  guidance: string;
 }
 
 /** Complete response payload from POST /api/v1/plan. */
@@ -153,6 +168,7 @@ export interface PlanResponse {
   indoor_actions: string[];
   myth_busters: string[];
   emergency_triggers: string[];
+  member_alerts?: MemberAlert[];
   model_used: string;
   is_ai_fallback: boolean;
   disclaimer: string;
@@ -223,11 +239,130 @@ export interface AuthConfigResponse {
   app_id: string;
 }
 
+export type RelationshipType =
+  | 'self'
+  | 'partner'
+  | 'child'
+  | 'parent'
+  | 'elderly'
+  | 'roommate'
+  | 'other';
+
+export type AgeGroupType = 'infant' | 'child' | 'teen' | 'adult' | 'senior';
+
+export type HealthConditionType =
+  | 'none'
+  | 'asthma'
+  | 'copd'
+  | 'allergies_sinusitis'
+  | 'heart_condition'
+  | 'pregnancy'
+  | 'migraines';
+
+export type DailyRoleType =
+  | 'wfh'
+  | 'office_commuter'
+  | 'outdoor_worker'
+  | 'school_student'
+  | 'runner_athlete'
+  | 'homemaker'
+  | 'retired';
+
+export type IndoorDeviceType =
+  | 'hepa_purifier'
+  | 'ac_pm25_filter'
+  | 'kitchen_chimney_exhaust'
+  | 'cross_ventilation'
+  | 'humidifier'
+  | 'dehumidifier'
+  | 'indoor_aqi_monitor';
+
+export type PersonalGearType =
+  | 'n95_ffp2_mask'
+  | 'n99_respirator'
+  | 'car_hepa_filter'
+  | 'two_wheeler_helmet';
+
+export type HeatingCookingType =
+  | 'lpg_png_stove'
+  | 'induction'
+  | 'electric_heater'
+  | 'gas_geyser'
+  | 'angithi_charcoal'
+  | 'wood_stove';
+
+export type LivingSetupType =
+  | 'alone'
+  | 'family'
+  | 'with_kids'
+  | 'with_elderly'
+  | 'roommates';
+
+export type WorkModeType =
+  | 'wfh'
+  | 'office'
+  | 'hybrid'
+  | 'field_outdoor'
+  | 'student'
+  | 'homemaker';
+
+export type CommuteModeType =
+  | 'none'
+  | 'two_wheeler'
+  | 'car_ac'
+  | 'public_transit'
+  | 'walk_cycle';
+
+export interface HouseholdMember {
+  id: string;
+  name: string;
+  relationship: RelationshipType;
+  age_group: AgeGroupType;
+  age?: number | null;
+  conditions: HealthConditionType[];
+  daily_role: DailyRoleType;
+}
+
+export interface HomeGearSetup {
+  indoor_devices: IndoorDeviceType[];
+  personal_gear: PersonalGearType[];
+  heating_cooking: HeatingCookingType[];
+  custom_items: string[];
+}
+
+export interface LifestyleActivity {
+  id: string;
+  name: string;
+  preferred_time: string;
+  duration_min: number;
+  intensity: 'low' | 'moderate' | 'high';
+  outdoor: boolean;
+}
+
+export interface LifestyleSetup {
+  living_setup: LivingSetupType;
+  work_mode: WorkModeType;
+  commute_mode: CommuteModeType;
+  wake_time: string;
+  sleep_time: string;
+  activities: LifestyleActivity[];
+}
+
+export interface UserSetup {
+  display_name?: string | null;
+  language: LanguageType;
+  members: HouseholdMember[];
+  home_gear: HomeGearSetup;
+  lifestyle: LifestyleSetup;
+  saved_places: SavedPlace[];
+  updated_at?: string | null;
+}
+
 /** Account response from /api/v1/account/me and /migrate-guest. */
 export interface AccountResponse {
   user_id: string;
   is_authenticated: boolean;
-  setup: Record<string, unknown> | null;
+  setup: UserSetup | null;
   summary: SevenDaySummary;
 }
 

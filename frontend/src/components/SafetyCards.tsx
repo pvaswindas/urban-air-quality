@@ -1,5 +1,7 @@
 import { format12HourRange } from '../lib/time';
 import type {
+  MemberAlert,
+  MemberAlertStatus,
   NaqiResult,
   SafetyFlags,
   WeatherSnapshot,
@@ -162,6 +164,83 @@ export function ColdCoBanner({
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+const ALERT_BADGE_META: Record<
+  MemberAlertStatus,
+  { label: string; style: string }
+> = {
+  safe: {
+    label: 'Safe',
+    style: 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200',
+  },
+  caution: {
+    label: 'Use caution',
+    style: 'border-amber-400/35 bg-amber-500/15 text-amber-200',
+  },
+  mask_needed: {
+    label: 'Mask needed',
+    style: 'border-orange-400/40 bg-orange-500/15 text-orange-200',
+  },
+  stay_indoors: {
+    label: 'Stay indoors',
+    style: 'border-rose-400/40 bg-rose-500/20 text-rose-200',
+  },
+};
+
+interface HouseholdShieldProps {
+  memberAlerts: MemberAlert[];
+}
+
+/**
+ * Compact Household Protection strip displaying per-member status pills and
+ * 1-sentence actionable guidance.
+ */
+export function HouseholdShield({
+  memberAlerts,
+}: HouseholdShieldProps): JSX.Element | null {
+  if (memberAlerts.length === 0) {
+    return null;
+  }
+
+  return (
+    <section
+      aria-labelledby="household-protection-heading"
+      className="bento-tilt rounded-2xl border border-white/10 bg-white/[0.04] p-4 backdrop-blur-md sm:p-5"
+    >
+      <h2
+        id="household-protection-heading"
+        className="text-base font-semibold text-white"
+      >
+        Household protection
+      </h2>
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {memberAlerts.map((alert) => {
+          const meta = ALERT_BADGE_META[alert.status];
+          return (
+            <div
+              key={`${alert.member_name}-${alert.relationship}`}
+              className="rounded-xl border border-white/10 bg-slate-900/60 p-3.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-white">
+                  {alert.member_name}
+                </span>
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${meta.style}`}
+                >
+                  {meta.label}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+                {alert.guidance}
+              </p>
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }

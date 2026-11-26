@@ -8,6 +8,7 @@ import type {
 
 interface ExposureMemoryCardProps {
   userId: string;
+  isAuthenticated: boolean;
   conditions: ConditionsResponse;
   memory: MemoryResponse | null;
   onCheckInSuccess: (updated: MemoryResponse) => void;
@@ -55,6 +56,7 @@ function getBarColor(naqi: number): string {
  */
 export function ExposureMemoryCard({
   userId,
+  isAuthenticated,
   conditions,
   memory,
   onCheckInSuccess,
@@ -115,7 +117,6 @@ export function ExposureMemoryCard({
   };
 
   const summary = memory?.summary ?? null;
-  const isCloud = memory?.storage_backend === 'firestore';
 
   return (
     <section
@@ -137,12 +138,12 @@ export function ExposureMemoryCard({
 
         <span
           className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
-            isCloud
+            isAuthenticated
               ? 'border-sky-400/30 bg-sky-500/15 text-sky-200'
               : 'border-white/15 bg-white/5 text-slate-300'
           }`}
         >
-          {isCloud ? 'Cloud Sync (Firestore)' : 'Local Memory'}
+          {isAuthenticated ? 'Synced to your account' : 'Saved on this device'}
         </span>
       </div>
 
