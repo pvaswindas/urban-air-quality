@@ -1,0 +1,274 @@
+"""Pydantic schemas for Firebase Auth, rich V1 user setup, and accounts."""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field
+
+from app.schemas.memory import SevenDaySummary
+from app.schemas.plan import LanguageType
+
+RelationshipType = Literal[
+    "self",
+    "partner",
+    "child",
+    "parent",
+    "elderly",
+    "roommate",
+    "other",
+]
+
+AgeGroupType = Literal["infant", "child", "teen", "adult", "senior"]
+
+HealthConditionType = Literal[
+    "none",
+    "asthma",
+    "copd",
+    "allergies_sinusitis",
+    "heart_condition",
+    "pregnancy",
+    "migraines",
+]
+
+DailyRoleType = Literal[
+    "wfh",
+    "office_commuter",
+    "outdoor_worker",
+    "school_student",
+    "runner_athlete",
+    "homemaker",
+    "retired",
+]
+
+IndoorDeviceType = Literal[
+    "hepa_purifier",
+    "ac_pm25_filter",
+    "kitchen_chimney_exhaust",
+    "cross_ventilation",
+    "humidifier",
+    "dehumidifier",
+    "indoor_aqi_monitor",
+]
+
+PersonalGearType = Literal[
+    "n95_ffp2_mask",
+    "n99_respirator",
+    "car_hepa_filter",
+    "two_wheeler_helmet",
+]
+
+HeatingCookingType = Literal[
+    "lpg_png_stove",
+    "induction",
+    "electric_heater",
+    "gas_geyser",
+    "angithi_charcoal",
+    "wood_stove",
+]
+
+LivingSetupType = Literal[
+    "alone",
+    "family",
+    "with_kids",
+    "with_elderly",
+    "roommates",
+]
+
+WorkModeType = Literal[
+    "wfh",
+    "office",
+    "hybrid",
+    "field_outdoor",
+    "student",
+    "homemaker",
+]
+
+CommuteModeType = Literal[
+    "none",
+    "two_wheeler",
+    "car_ac",
+    "public_transit",
+    "walk_cycle",
+]
+
+PlaceCategoryType = Literal[
+    "home",
+    "office",
+    "gym",
+    "school",
+    "cafe",
+    "mall",
+    "custom",
+]
+
+
+class HouseholdMember(BaseModel):
+    """Individual household member profile and health sensitivities.
+
+    Attributes:
+        id: Client-generated member identifier.
+        name: Member display name (max 50 chars).
+        relationship: Relationship to the primary user.
+        age_group: Coarse age bracket.
+        age: Optional exact age in years (0-120).
+        conditions: Respiratory or cardiovascular conditions.
+        daily_role: Primary daily routine role.
+    """
+
+    id: str
+    name: str = Field(max_length=50)
+    relationship: RelationshipType
+    age_group: AgeGroupType
+    age: int | None = Field(default=None, ge=0, le=120)
+    conditions: list[HealthConditionType] = Field(default_factory=list)
+    daily_role: DailyRoleType = "office_commuter"
+
+
+class HomeGearSetup(BaseModel):
+    """Indoor air filtration, personal protective gear, and heating appliances.
+
+    Attributes:
+        indoor_devices: Indoor air quality and ventilation equipment.
+        personal_gear: Outdoor respiratory and commute protection.
+        heating_cooking: Active heating and cooking fuel sources.
+        custom_items: User-defined custom gear items (max 10, max 60 chars each).
+    """
+
+    indoor_devices: list[IndoorDeviceType] = Field(default_factory=list)
+    personal_gear: list[PersonalGearType] = Field(default_factory=list)
+    heating_cooking: list[HeatingCookingType] = Field(default_factory=list)
+    custom_items: list[Annotated[str, Field(max_length=60)]] = Field(
+        default_factory=list,
+        max_length=10,
+    )
+
+
+class LifestyleActivity(BaseModel):
+    """Recurring daily activity with timing and exertion level.
+
+    Attributes:
+        id: Client-generated activity identifier.
+        name: Activity description (max 60 chars).
+        preferred_time: Preferred start time in HH:MM format.
+        duration_min: Duration in minutes (5-480).
+        intensity: Physical exertion intensity.
+        outdoor: True when performed outdoors.
+    """
+
+    id: str
+    name: str = Field(max_length=60)
+    preferred_time: str = "07:30"
+    duration_min: int = Field(default=30, ge=5, le=480)
+    intensity: Literal["low", "moderate", "high"] = "moderate"
+    outdoor: bool = True
+
+
+class LifestyleSetup(BaseModel):
+    """Household living mode, work/commute pattern, and daily schedule.
+
+    Attributes:
+        living_setup: Household composition.
+        work_mode: Primary work or study arrangement.
+        commute_mode: Primary transport mode.
+        wake_time: Typical wake-up time (HH:MM).
+        sleep_time: Typical bedtime (HH:MM).
+        activities: Recurring daily activities (max 8).
+    """
+
+    living_setup: LivingSetupType = "alone"
+    work_mode: WorkModeType = "office"
+    commute_mode: CommuteModeType = "none"
+    wake_time: str = "07:00"
+    sleep_time: str = "23:00"
+    activities: list[LifestyleActivity] = Field(default_factory=list, max_length=8)
+
+
+class SavedPlace(BaseModel):
+    """Saved location with optional typical occupancy window.
+
+    Attributes:
+        id: Client-generated place identifier.
+        label: Short place label (max 40 chars).
+        category: Place category.
+        city: City name (max 80 chars).
+        area_name: Optional neighbourhood or locality (max 100 chars).
+        lat: Latitude in decimal degrees (-90 to 90).
+        lon: Longitude in decimal degrees (-180 to 180).
+        typical_start: Optional typical arrival time (HH:MM).
+        typical_end: Optional typical departure time (HH:MM).
+    """
+
+    id: str
+    label: str = Field(max_length=40)
+    category: PlaceCategoryType = "home"
+    city: str = Field(max_length=80)
+    area_name: str | None = Field(default=None, max_length=100)
+    lat: float = Field(ge=-90.0, le=90.0)
+    lon: float = Field(ge=-180.0, le=180.0)
+    typical_start: str | None = None
+    typical_end: str | None = None
+
+
+class UserSetup(BaseModel):
+    """Rich V1 household, gear, lifestyle, and saved-places setup.
+
+    Attributes:
+        display_name: Optional user display name (max 60 chars).
+        language: Preferred response language.
+        members: Household members (max 12).
+        home_gear: Indoor devices, personal gear, and heating/cooking setup.
+        lifestyle: Living mode, work/commute pattern, and activities.
+        saved_places: Saved locations (max 10).
+        updated_at: UTC ISO-8601 timestamp when last updated.
+    """
+
+    display_name: str | None = Field(default=None, max_length=60)
+    language: LanguageType = "en"
+    members: list[HouseholdMember] = Field(default_factory=list, max_length=12)
+    home_gear: HomeGearSetup = Field(default_factory=HomeGearSetup)
+    lifestyle: LifestyleSetup = Field(default_factory=LifestyleSetup)
+    saved_places: list[SavedPlace] = Field(default_factory=list, max_length=10)
+    updated_at: str | None = None
+
+
+class AccountResponse(BaseModel):
+    """Account state returned by /api/v1/account/me and /setup.
+
+    Attributes:
+        user_id: Authenticated Firebase UID or prefixed guest identifier.
+        is_authenticated: True when authenticated via Firebase Google Sign-In.
+        setup: Rich V1 UserSetup, if saved.
+        summary: Aggregated 7-day exposure and symptom summary.
+    """
+
+    user_id: str
+    is_authenticated: bool
+    setup: UserSetup | None = None
+    summary: SevenDaySummary
+
+
+class AuthConfigResponse(BaseModel):
+    """Public Firebase Web SDK configuration returned by GET /api/v1/auth/config.
+
+    Attributes:
+        enabled: True only when all four Firebase web config fields are non-empty.
+        api_key: Public Firebase Web API key.
+        auth_domain: Firebase Auth domain.
+        project_id: Firebase project ID.
+        app_id: Firebase Web App ID.
+    """
+
+    enabled: bool
+    api_key: str
+    auth_domain: str
+    project_id: str
+    app_id: str
+
+
+class MigrateGuestRequest(BaseModel):
+    """Request payload for migrating guest data into a signed-in account.
+
+    Attributes:
+        guest_id: Raw anonymous guest device ID (without 'guest_' prefix).
+    """
+
+    guest_id: str
