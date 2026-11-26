@@ -8,6 +8,7 @@ from typing import Protocol
 from google.cloud import firestore
 
 from app.core.config import Settings
+from app.schemas.account import UserSetup
 from app.schemas.memory import (
     CheckInRecord,
     CheckInRequest,
@@ -19,6 +20,7 @@ from app.schemas.memory import (
 logger = logging.getLogger(__name__)
 
 USER_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
+STORAGE_KEY_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{8,128}$")
 
 _store_instance: "MemoryStore | None" = None
 
@@ -44,6 +46,13 @@ def validate_user_id(user_id: str) -> str:
             "Invalid user_id: must be 8-64 characters of letters, digits, '-' or '_'."
         )
     return user_id
+
+
+def validate_storage_key(storage_key: str) -> str:
+    """Validate an internal storage key (Firebase UID or prefixed guest key)."""
+    if not STORAGE_KEY_PATTERN.fullmatch(storage_key):
+        raise InvalidUserIdError("Invalid storage key format.")
+    return storage_key
 
 
 def _build_seven_day_summary(records: list[CheckInRecord]) -> SevenDaySummary:
@@ -116,25 +125,42 @@ class MemoryStore(Protocol):
         """Upsert today's check-in by date_key and return updated MemoryResponse."""
         ...
 
+    async def get_setup(self, user_id: str) -> UserSetup | None:
+        """Retrieve rich V1 UserSetup for user_id, if saved."""
+        ...
+
+    async def save_setup(self, user_id: str, setup: UserSetup) -> UserSetup:
+        """Upsert rich V1 UserSetup for user_id."""
+        ...
+
+    async def migrate_guest_data(
+        self,
+        guest_user_id: str,
+        auth_user_id: str,
+    ) -> None:
+        """Migrate setup and check-ins from guest_user_id to auth_user_id."""
+        ...
+
 
 class InMemoryStore:
     """Thread-safe process-local memory store used when Firestore is disabled."""
 
     def __init__(self) -> None:
-        """Initialize empty in-memory profile and check-in maps."""
+        """Initialize empty in-memory profile, setup, and check-in maps."""
         self._profiles: dict[str, SyncedProfile] = {}
+        self._setups: dict[str, UserSetup] = {}
         self._checkins: dict[str, dict[str, CheckInRecord]] = {}
 
     async def get_memory(self, user_id: str) -> MemoryResponse:
         """Return stored profile and 7-day summary from memory.
 
         Args:
-            user_id: Validated user identifier.
+            user_id: Validated user or storage identifier.
 
         Returns:
             MemoryResponse with storage_backend='in_memory'.
         """
-        validate_user_id(user_id)
+        validate_storage_key(user_id)
         records = list(self._checkins.get(user_id, {}).values())
         return MemoryResponse(
             user_id=user_id,
@@ -157,7 +183,7 @@ class InMemoryStore:
         Returns:
             Updated MemoryResponse.
         """
-        validate_user_id(user_id)
+        validate_storage_key(user_id)
         self._profiles[user_id] = profile
         return await self.get_memory(user_id)
 
@@ -175,7 +201,7 @@ class InMemoryStore:
         Returns:
             Updated MemoryResponse.
         """
-        validate_user_id(user_id)
+        validate_storage_key(user_id)
         now = datetime.now(UTC)
         date_key = now.date().isoformat()
         record = CheckInRecord(
@@ -186,6 +212,45 @@ class InMemoryStore:
         user_checkins = self._checkins.setdefault(user_id, {})
         user_checkins[date_key] = record
         return await self.get_memory(user_id)
+
+    async def get_setup(self, user_id: str) -> UserSetup | None:
+        """Return rich V1 UserSetup from memory, if saved."""
+        validate_storage_key(user_id)
+        return self._setups.get(user_id)
+
+    async def save_setup(self, user_id: str, setup: UserSetup) -> UserSetup:
+        """Save rich V1 UserSetup in memory with updated UTC timestamp."""
+        validate_storage_key(user_id)
+        stored = setup.model_copy(update={"updated_at": datetime.now(UTC).isoformat()})
+        self._setups[user_id] = stored
+        return stored
+
+    async def migrate_guest_data(
+        self,
+        guest_user_id: str,
+        auth_user_id: str,
+    ) -> None:
+        """Copy guest setup and check-ins into the authenticated account."""
+        validate_storage_key(guest_user_id)
+        validate_storage_key(auth_user_id)
+        guest_setup = self._setups.get(guest_user_id)
+        auth_setup = self._setups.get(auth_user_id)
+        if guest_setup is not None and (
+            auth_setup is None
+            or (guest_setup.updated_at or "") > (auth_setup.updated_at or "")
+        ):
+            self._setups[auth_user_id] = guest_setup
+
+        guest_profile = self._profiles.get(guest_user_id)
+        if guest_profile is not None and auth_user_id not in self._profiles:
+            self._profiles[auth_user_id] = guest_profile
+
+        guest_checkins = self._checkins.get(guest_user_id, {})
+        if guest_checkins:
+            auth_checkins = self._checkins.setdefault(auth_user_id, {})
+            for date_key, record in guest_checkins.items():
+                if date_key not in auth_checkins:
+                    auth_checkins[date_key] = record
 
 
 class FirestoreMemoryStore:
@@ -210,7 +275,7 @@ class FirestoreMemoryStore:
         Returns:
             MemoryResponse with storage_backend='firestore'.
         """
-        validate_user_id(user_id)
+        validate_storage_key(user_id)
         user_ref = self._client.collection("users").document(user_id)
         user_doc = await user_ref.get()
         profile: SyncedProfile | None = None
@@ -249,7 +314,7 @@ class FirestoreMemoryStore:
         Returns:
             Updated MemoryResponse.
         """
-        validate_user_id(user_id)
+        validate_storage_key(user_id)
         user_ref = self._client.collection("users").document(user_id)
         await user_ref.set(
             {
@@ -274,7 +339,7 @@ class FirestoreMemoryStore:
         Returns:
             Updated MemoryResponse.
         """
-        validate_user_id(user_id)
+        validate_storage_key(user_id)
         now = datetime.now(UTC)
         date_key = now.date().isoformat()
         record = CheckInRecord(
@@ -290,6 +355,61 @@ class FirestoreMemoryStore:
         )
         await checkin_ref.set(record.model_dump())
         return await self.get_memory(user_id)
+
+    async def get_setup(self, user_id: str) -> UserSetup | None:
+        """Fetch rich V1 UserSetup from Firestore, if present."""
+        validate_storage_key(user_id)
+        user_ref = self._client.collection("users").document(user_id)
+        user_doc = await user_ref.get()
+        if not user_doc.exists:
+            return None
+        raw = user_doc.to_dict() or {}
+        raw_setup = raw.get("setup")
+        if isinstance(raw_setup, dict):
+            return UserSetup.model_validate(raw_setup)
+        return None
+
+    async def save_setup(self, user_id: str, setup: UserSetup) -> UserSetup:
+        """Upsert rich V1 UserSetup document in Firestore."""
+        validate_storage_key(user_id)
+        stored = setup.model_copy(update={"updated_at": datetime.now(UTC).isoformat()})
+        user_ref = self._client.collection("users").document(user_id)
+        await user_ref.set(
+            {
+                "setup": stored.model_dump(),
+                "updated_at": stored.updated_at,
+            },
+            merge=True,
+        )
+        return stored
+
+    async def migrate_guest_data(
+        self,
+        guest_user_id: str,
+        auth_user_id: str,
+    ) -> None:
+        """Copy guest setup and check-ins into the authenticated Firestore user."""
+        validate_storage_key(guest_user_id)
+        validate_storage_key(auth_user_id)
+        guest_setup = await self.get_setup(guest_user_id)
+        auth_setup = await self.get_setup(auth_user_id)
+        if guest_setup is not None and (
+            auth_setup is None
+            or (guest_setup.updated_at or "") > (auth_setup.updated_at or "")
+        ):
+            await self.save_setup(auth_user_id, guest_setup)
+
+        guest_mem = await self.get_memory(guest_user_id)
+        auth_mem = await self.get_memory(auth_user_id)
+        existing_dates = {rec.date_key for rec in auth_mem.summary.checkins}
+        auth_ref = self._client.collection("users").document(auth_user_id)
+        for rec in guest_mem.summary.checkins:
+            if rec.date_key not in existing_dates:
+                await (
+                    auth_ref.collection("checkins")
+                    .document(rec.date_key)
+                    .set(rec.model_dump())
+                )
 
 
 def clear_memory_store_cache() -> None:
