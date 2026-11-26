@@ -13,6 +13,7 @@ from app.core.config import Settings, get_settings
 from app.main import app
 from app.schemas.plan import GeminiPlanDraft, RoutineBlock
 from app.services.air_client import OPEN_METEO_AQ_URL, clear_air_cache
+from app.services.memory_store import clear_memory_store_cache
 from app.services.weather_client import OPEN_METEO_FORECAST_URL, clear_weather_cache
 
 
@@ -21,10 +22,12 @@ def _reset_caches_and_overrides() -> Iterator[None]:
     """Clear TTL caches and dependency overrides around each test."""
     clear_air_cache()
     clear_weather_cache()
+    clear_memory_store_cache()
     yield
     app.dependency_overrides.clear()
     clear_air_cache()
     clear_weather_cache()
+    clear_memory_store_cache()
 
 
 def _mock_aq_and_weather(pm25: float = 180.0, temp_c: float = 12.0) -> None:
@@ -295,3 +298,65 @@ async def test_plan_returns_422_for_missing_location() -> None:
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
+
+
+@respx.mock
+async def test_plan_injects_seven_day_memory_context_when_user_id_provided() -> None:
+    """Verify POST /api/v1/plan includes 7-day memory context in Gemini prompt."""
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        gemini_api_key="fake-gemini-key",
+        gemini_primary_model="test-primary-model",
+        gemini_fallback_model="test-fallback-model",
+        openaq_api_key="",
+        firestore_enabled=False,
+    )
+    _mock_aq_and_weather(pm25=160.0, temp_c=16.0)
+
+    draft = GeminiPlanDraft(
+        summary="Prioritize indoor recovery after recent cough symptoms.",
+        routine_blocks=[
+            RoutineBlock(
+                time_label="14:00 - 15:00",
+                activity="Short errand",
+                risk_level="high",
+                action="Wear N95 and keep outdoor time brief.",
+                mask_required=True,
+            )
+        ],
+        indoor_actions=["Run HEPA purifier."],
+        myth_busters=[],
+        emergency_triggers=[],
+    )
+    mock_client = MagicMock()
+    mock_client.aio.models.generate_content = AsyncMock(
+        return_value=SimpleNamespace(text=draft.model_dump_json())
+    )
+
+    user_id = "user_memory_plan_1234"
+    with patch("app.services.planner.genai.Client", return_value=mock_client):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(
+            transport=transport, base_url="http://testserver"
+        ) as client:
+            await client.post(
+                f"/api/v1/memory/{user_id}/checkin",
+                json={
+                    "city": "Delhi",
+                    "naqi": 350,
+                    "pm2_5": 185.0,
+                    "outdoor_minutes": 50,
+                    "wore_n95": True,
+                    "symptoms": ["cough"],
+                },
+            )
+            plan_resp = await client.post(
+                "/api/v1/plan",
+                json={"city": "Delhi", "persona": "general", "user_id": user_id},
+            )
+
+    assert plan_resp.status_code == 200
+    data = plan_resp.json()
+    assert any("doctor" in item.lower() for item in data["indoor_actions"])
+    prompt_arg = mock_client.aio.models.generate_content.call_args.kwargs["contents"]
+    assert "SEVEN_DAY_MEMORY" in prompt_arg
+    assert "cough" in prompt_arg
