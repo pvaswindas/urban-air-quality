@@ -535,4 +535,131 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
     assertNoErrors(monitors);
   });
+
+  test('12. Quick Verdicts and Your day across places timeline work end-to-end', async ({
+    page,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await dismissOnboardingIfVisible(page);
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    const quickVerdictSection = page.locator(
+      'section[aria-labelledby="quick-verdict-heading"]',
+    );
+    await expect(quickVerdictSection).toBeVisible();
+
+    const runPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/verdict') &&
+        res.request().method() === 'POST',
+    );
+    await quickVerdictSection
+      .getByRole('button', { name: 'Go for a run' })
+      .click();
+    const runRes = await runPromise;
+    expect(runRes.status()).toBe(200);
+    await expect(
+      quickVerdictSection.getByText(/^(Go|Modify|Skip)$/),
+    ).toBeVisible({ timeout: 10_000 });
+
+    const windowsPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/verdict') &&
+        res.request().method() === 'POST',
+    );
+    await quickVerdictSection
+      .getByRole('button', { name: 'Open windows' })
+      .click();
+    const windowsRes = await windowsPromise;
+    expect(windowsRes.status()).toBe(200);
+    await expect(
+      quickVerdictSection.getByText(/^(Go|Modify|Skip)$/),
+    ).toBeVisible({ timeout: 10_000 });
+
+    // Prompt card should appear when < 2 saved places exist.
+    await page.getByRole('button', { name: 'Add your regular places' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Saved places' }),
+    ).toBeVisible();
+
+    // Save Home (Kozhikode).
+    await page.locator('#place-autocomplete').fill('Kozhikode');
+    const kozhikodeCandidate = page
+      .locator('ul li button')
+      .filter({ hasText: /Kozhikode/i })
+      .first();
+    await expect(kozhikodeCandidate).toBeVisible({ timeout: 10_000 });
+    await kozhikodeCandidate.click();
+    await page.locator('#place-label').fill('Home');
+    await page.locator('#place-category').selectOption('home');
+    const saveHomePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/places') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save place' }).click();
+    expect((await saveHomePromise).status()).toBe(200);
+
+    // Save Office (Bengaluru).
+    await page.locator('#place-autocomplete').fill('Bengaluru');
+    const bengaluruCandidate = page
+      .locator('ul li button')
+      .filter({ hasText: /Bengaluru/i })
+      .first();
+    await expect(bengaluruCandidate).toBeVisible({ timeout: 10_000 });
+    await bengaluruCandidate.click();
+    await page.locator('#place-label').fill('Office');
+    await page.locator('#place-category').selectOption('office');
+
+    const timelinePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/timeline') &&
+        res.request().method() === 'GET',
+    );
+    const saveOfficePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/places') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save place' }).click();
+    expect((await saveOfficePromise).status()).toBe(200);
+    expect((await timelinePromise).status()).toBe(200);
+
+    await page.getByRole('button', { name: 'Close' }).click();
+
+    const timelineSection = page.locator(
+      'section[aria-labelledby="place-timeline-heading"]',
+    );
+    await expect(timelineSection.getByText('Home')).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(timelineSection.getByText('Office')).toBeVisible();
+
+    const switchPlanPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await timelineSection.getByRole('button', { name: /Office/i }).click();
+    expect((await switchPlanPromise).status()).toBe(200);
+    await expect(
+      page.getByRole('heading', { name: /Office/i }),
+    ).toBeVisible({ timeout: 20_000 });
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toMatch(/\b202\d-\d{2}-\d{2}T/);
+    expect(bodyText).not.toContain('gemini-');
+    expect(bodyText).not.toContain('Firestore');
+    expect(bodyText).not.toContain('Local Memory');
+
+    assertNoErrors(monitors);
+  });
 });
