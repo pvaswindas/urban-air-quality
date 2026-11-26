@@ -2,7 +2,23 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  body {
+    font-family:
+      'Plus Jakarta Sans',
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      sans-serif;
+  }
+}
+
 @layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
   .perspective-1000 {
     perspective: 1000px;
   }
@@ -20,17 +36,14 @@
     transform: rotateY(180deg);
   }
 
-  .bento-tilt {
-    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 240ms ease;
-    will-change: transform;
+  .surface-card {
+    transition:
+      border-color 200ms ease,
+      background-color 200ms ease;
   }
 
-  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .bento-tilt:hover {
-      transform: perspective(1000px) rotateX(1.2deg) rotateY(-1.2deg)
-        translateY(-2px);
-    }
+  .surface-card:hover {
+    border-color: rgba(255, 255, 255, 0.14);
   }
 }
 
