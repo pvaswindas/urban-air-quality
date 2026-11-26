@@ -410,3 +410,62 @@ export interface SavedPlaceInput {
   typical_start?: string | null;
   typical_end?: string | null;
 }
+
+export type VerdictActivityType =
+  | 'go_for_run'
+  | 'open_windows'
+  | 'two_wheeler_commute'
+  | 'kids_outdoor_play'
+  | 'evening_walk';
+
+export type VerdictLevelType = 'go' | 'modify' | 'skip';
+
+/** Request payload for POST /api/v1/verdict. */
+export interface VerdictRequest {
+  activity: VerdictActivityType;
+  city?: string;
+  lat?: number;
+  lon?: number;
+}
+
+/** Response payload from POST /api/v1/verdict. */
+export interface VerdictResponse {
+  activity: VerdictActivityType;
+  verdict: VerdictLevelType;
+  headline: string;
+  reason: string;
+  best_window: string | null;
+  gear_tip: string;
+}
+
+/** Single stop in GET /api/v1/account/timeline. */
+export interface PlaceTimelineStop {
+  place_id: string;
+  label: string;
+  category: string;
+  city: string;
+  time_window: string;
+  naqi: number;
+  naqi_category: string;
+  pm2_5: number;
+  temp_c: number;
+  mask_needed: boolean;
+  guidance: string;
+}
+
+/** Contextual travel alert when live GPS is >30 km from saved Home. */
+export interface TravelAlert {
+  away_from_home: boolean;
+  home_label: string;
+  home_city: string;
+  home_naqi: number;
+  current_naqi: number;
+  distance_km: number;
+  summary: string;
+}
+
+/** Response payload from GET /api/v1/account/timeline. */
+export interface TimelineResponse {
+  stops: PlaceTimelineStop[];
+  travel_alert: TravelAlert | null;
+}

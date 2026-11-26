@@ -11,7 +11,10 @@ import type {
   SavedPlace,
   SavedPlaceInput,
   SyncedProfile,
+  TimelineResponse,
   UserSetup,
+  VerdictRequest,
+  VerdictResponse,
 } from '../types/conditions';
 import type { ApiErrorEnvelope, HealthStatus } from '../types/health';
 
@@ -460,4 +463,73 @@ export async function saveAccountSetup(
 
   const data: unknown = await response.json();
   return data as AccountResponse;
+}
+
+/**
+ * Evaluates a 1-tap deterministic activity verdict via `POST /api/v1/verdict`.
+ */
+export async function fetchQuickVerdict(
+  payload: VerdictRequest,
+  authHeaders: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<VerdictResponse> {
+  const response = await fetch('/api/v1/verdict', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not evaluate activity'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as VerdictResponse;
+}
+
+/**
+ * Fetches multi-place day timeline and travel comparison from `/api/v1/account/timeline`.
+ */
+export async function fetchPlaceTimeline(
+  authHeaders: Record<string, string>,
+  options: {
+    currentLat?: number;
+    currentLon?: number;
+    currentNaqi?: number;
+  } = {},
+  signal?: AbortSignal,
+): Promise<TimelineResponse> {
+  const params = new URLSearchParams();
+  if (options.currentLat !== undefined && options.currentLon !== undefined) {
+    params.set('current_lat', String(options.currentLat));
+    params.set('current_lon', String(options.currentLon));
+  }
+  if (options.currentNaqi !== undefined) {
+    params.set('current_naqi', String(options.currentNaqi));
+  }
+  const query = params.toString();
+  const url = query
+    ? `/api/v1/account/timeline?${query}`
+    : '/api/v1/account/timeline';
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: { Accept: 'application/json', ...authHeaders },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not load place timeline'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as TimelineResponse;
 }
