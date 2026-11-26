@@ -55,3 +55,17 @@
 2. **Why they were selected:** Enabled zero-friction Guest Mode (`X-Guest-ID`) with seamless upgrade to Google Sign-In (`Authorization: Bearer <token>`) and automatic guest-to-account data migration, while keeping Firebase Web config runtime-served from `/api/v1/auth/config`.
 3. **Prompt & design notes:** Added `HouseholdMember`, `HomeGearSetup`, `LifestyleSetup`, `SavedPlace`, and `UserSetup` schemas, `MemoryStore` setup & migration methods, `/api/v1/account/*` endpoints, and `AuthProvider` + Google Sign-In UI in `TopBar.tsx`.
 4. **GenAI vs. human verification:** GenAI authored the auth dependency, account schemas/router, guest migration, `test_account_api.py`, and frontend `AuthProvider`; all backend checks and `npm run build` passed locally.
+
+## 2026-11-27 — Build Step 9: Precision location engine, Saved Places CRUD, and shimmer UX
+
+1. **Tools used:** Open-Meteo Geocoding API, OpenStreetMap Nominatim reverse geocoding, Haversine distance calculation, `cachetools.TTLCache`, React 18, TypeScript, Ruff, `mypy`, and `pytest`.
+2. **Why they were selected:** Replaced coarse city-only lookups with exact coordinate-based Saved Places (`Home`, `Office`, `Gym`, `School`, `Cafe`, `Mall`, `Custom`), Live GPS reverse geocoding, non-destructive Explore Mode, and live sensor distance provenance.
+3. **Prompt & design notes:** Added `/api/v1/locations/search`, `/api/v1/locations/reverse`, `/api/v1/account/places` CRUD, `sensor_distance_km` on `LocationInfo`, `PlacesModal.tsx` with debounced autocomplete + GPS pin capture, 12-hour human-readable time formatting, and full shimmer/progress loading states across location and language switches.
+4. **GenAI vs. human verification:** GenAI authored the location/geocoding service, Saved Places CRUD, `test_location_api.py`, and frontend 3-mode location engine; all backend checks (52 passed, 89.80% coverage) and `npm run build` passed locally.
+
+## 2026-11-27 — Playwright E2E suite & live local verification
+
+1. **Tools used:** `@playwright/test` (`desktop-chromium` 1440×900 and `mobile-chromium` 390×844), Chromium, and local Uvicorn serving `frontend/dist`.
+2. **Why they were selected:** Verified real end-to-end journeys (single-plan boot, Guest Mode, city & language switching, daily check-in & symptom formatting, Profile drawer, clipboard copy, and mobile responsiveness) against the real FastAPI + OpenAQ/Open-Meteo + Gemini stack.
+3. **Prompt & design notes:** Caught and fixed a duplicate `"Call Call ..."` prefix on emergency helpline links in `RoutinePanel.tsx`, and added `E2E_PORT` support in `playwright.config.ts` so E2E runs cleanly with `RATE_LIMIT_ENABLED=false` even when port 8000 is occupied.
+4. **GenAI vs. human verification:** GenAI authored `playwright.config.ts` and `e2e/vayusaathi.spec.ts`; all 12 desktop and mobile E2E tests passed in 1.0m with zero console, page, or 5xx errors.
