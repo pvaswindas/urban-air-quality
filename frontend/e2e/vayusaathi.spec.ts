@@ -242,4 +242,159 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
     assertNoErrors(monitors);
   });
+
+  test('7. Saved Places modal adds, selects, and deletes a place', async ({
+    page,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await dismissOnboardingIfVisible(page);
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    await page.getByRole('button', { name: '+ Places' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Saved places' }),
+    ).toBeVisible();
+
+    await page.locator('#place-autocomplete').fill('Mumbai');
+    const firstCandidate = page
+      .locator('ul li button')
+      .filter({ hasText: /Mumbai/i })
+      .first();
+    await expect(firstCandidate).toBeVisible({ timeout: 10_000 });
+    await firstCandidate.click();
+
+    await page.locator('#place-label').fill('Office');
+    await page.locator('#place-category').selectOption('office');
+
+    const createPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/places') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save place' }).click();
+    const createRes = await createPromise;
+    expect(createRes.status()).toBe(200);
+
+    const savedOfficeBtn = page
+      .locator('div[role="dialog"] button')
+      .filter({ hasText: 'Office' })
+      .first();
+    await expect(savedOfficeBtn).toBeVisible();
+
+    const planPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await savedOfficeBtn.click();
+    const planRes = await planPromise;
+    expect(planRes.status()).toBe(200);
+
+    await expect(
+      page.getByRole('heading', { name: /Office/i }),
+    ).toBeVisible({ timeout: 20_000 });
+
+    await page.getByRole('button', { name: '+ Places' }).click();
+    const deletePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/places/') &&
+        res.request().method() === 'DELETE',
+    );
+    await page.getByRole('button', { name: 'Delete' }).first().click();
+    const deleteRes = await deletePromise;
+    expect(deleteRes.status()).toBe(200);
+
+    await page.getByRole('button', { name: 'Close' }).click();
+    assertNoErrors(monitors);
+  });
+
+  test('8. Explore Mode shows non-destructive banner and Return exits', async ({
+    page,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await dismissOnboardingIfVisible(page);
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    await page.getByRole('button', { name: '+ Places' }).click();
+    await page.locator('#place-autocomplete').fill('Bengaluru');
+    const cand = page
+      .locator('ul li button')
+      .filter({ hasText: /Bengaluru/i })
+      .first();
+    await expect(cand).toBeVisible({ timeout: 10_000 });
+    await cand.click();
+    await page.locator('#place-label').fill('Home');
+    await page.getByRole('button', { name: 'Save place' }).click();
+    await expect(page.getByText('Your places (1/10)')).toBeVisible({
+      timeout: 10_000,
+    });
+    await page.getByRole('button', { name: 'Close' }).click();
+
+    await page.locator('#topbar-city-search').fill('Jaipur');
+    const explorePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Explore' }).click();
+    const exploreRes = await explorePromise;
+    expect(exploreRes.status()).toBe(200);
+
+    await expect(page.getByText(/Exploring\s+Jaipur/i)).toBeVisible({
+      timeout: 20_000,
+    });
+
+    const returnPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Return to Home' }).click();
+    const returnRes = await returnPromise;
+    expect(returnRes.status()).toBe(200);
+    await expect(page.getByText(/Exploring\s+Jaipur/i)).toBeHidden({
+      timeout: 20_000,
+    });
+
+    assertNoErrors(monitors);
+  });
+
+  test('9. Shimmer loaders appear on switch and UI hides raw ISO timestamps', async ({
+    page,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await dismissOnboardingIfVisible(page);
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    const langPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Hinglish' }).click();
+    await expect(page.locator('.skeleton-shimmer').first()).toBeVisible({
+      timeout: 5_000,
+    });
+    const langRes = await langPromise;
+    expect(langRes.status()).toBe(200);
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 20_000 });
+
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toMatch(/\b202\d-\d{2}-\d{2}T/);
+    expect(bodyText).not.toMatch(/T\d{2}:\d{2}/);
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+    assertNoErrors(monitors);
+  });
 });
