@@ -1,0 +1,131 @@
+"""HTTP middleware for request IDs, Cloud Logging JSON logs, security, and limits."""
+
+import json
+import logging
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+
+from fastapi import FastAPI, Request, Response, status
+from fastapi.responses import JSONResponse
+
+from app.core.config import Settings, get_settings
+from app.core.errors import ErrorDetail, ErrorResponse
+from app.core.rate_limit import check_rate_limit, extract_client_ip
+
+logger = logging.getLogger("vayusaathi.access")
+
+_SECURITY_HEADERS: dict[str, str] = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+
+
+def _resolve_request_id(request: Request) -> str:
+    """Propagate a safe incoming X-Request-ID or generate a new UUID4 hex."""
+    raw = request.headers.get("x-request-id", "").strip()
+    if raw and len(raw) <= 128 and raw.isascii() and raw.isprintable():
+        return raw
+    return uuid.uuid4().hex
+
+
+def _resolve_rate_limit_bucket(
+    path: str,
+    settings: Settings,
+) -> tuple[str, int] | None:
+    """Map an API path to its rate-limit bucket and per-minute threshold."""
+    if path == "/api/v1/plan":
+        return "plan", settings.rate_limit_plan_per_min
+    if path == "/api/v1/conditions" or path.startswith("/api/v1/memory"):
+        return "default", settings.rate_limit_default_per_min
+    return None
+
+
+def _log_api_request(
+    *,
+    request_id: str,
+    method: str,
+    path: str,
+    status_code: int,
+    latency_ms: float,
+) -> None:
+    """Emit a single compact JSON log line formatted for Google Cloud Logging."""
+    severity = (
+        "ERROR" if status_code >= 500 else "WARNING" if status_code >= 400 else "INFO"
+    )
+    payload = {
+        "severity": severity,
+        "request_id": request_id,
+        "method": method,
+        "path": path,
+        "status_code": status_code,
+        "latency_ms": round(latency_ms, 2),
+    }
+    logger.info(json.dumps(payload, separators=(",", ":")))
+
+
+def register_middlewares(app: FastAPI) -> None:
+    """Register request-ID, security header, logging, and rate-limit middleware.
+
+    Args:
+        app: The FastAPI application instance.
+    """
+
+    @app.middleware("http")
+    async def hardening_middleware(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        start = time.monotonic()
+        request_id = _resolve_request_id(request)
+        path = request.url.path
+
+        settings_provider = app.dependency_overrides.get(get_settings, get_settings)
+        settings = settings_provider()
+
+        response: Response | None = None
+        if settings.rate_limit_enabled:
+            bucket_info = _resolve_rate_limit_bucket(path, settings)
+            if bucket_info is not None:
+                bucket_name, limit = bucket_info
+                client_ip = extract_client_ip(request)
+                allowed, retry_after = check_rate_limit(
+                    client_ip=client_ip,
+                    bucket=bucket_name,
+                    limit=limit,
+                )
+                if not allowed:
+                    err_payload = ErrorResponse(
+                        error=ErrorDetail(
+                            code="rate_limited",
+                            message=(
+                                "Too many requests. Please wait a moment "
+                                "before trying again."
+                            ),
+                        )
+                    )
+                    response = JSONResponse(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        content=err_payload.model_dump(),
+                        headers={"Retry-After": str(retry_after)},
+                    )
+
+        if response is None:
+            response = await call_next(request)
+
+        response.headers["X-Request-ID"] = request_id
+        for header_name, header_val in _SECURITY_HEADERS.items():
+            response.headers[header_name] = header_val
+
+        if path.startswith("/api/"):
+            elapsed_ms = (time.monotonic() - start) * 1000.0
+            _log_api_request(
+                request_id=request_id,
+                method=request.method,
+                path=path,
+                status_code=response.status_code,
+                latency_ms=elapsed_ms,
+            )
+
+        return response

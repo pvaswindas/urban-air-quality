@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     openaq_api_key: str = ""
     gcp_project_id: str = ""
     firestore_enabled: bool = False
+    rate_limit_enabled: bool = True
+    rate_limit_plan_per_min: int = 15
+    rate_limit_default_per_min: int = 60
 
 
 @lru_cache
