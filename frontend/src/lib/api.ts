@@ -1,3 +1,4 @@
+import type { ConditionsResponse, PlanRequest, PlanResponse } from '../types/conditions';
 import type { ApiErrorEnvelope, HealthStatus } from '../types/health';
 
 function isApiErrorEnvelope(value: unknown): value is ApiErrorEnvelope {
@@ -15,12 +16,26 @@ function isApiErrorEnvelope(value: unknown): value is ApiErrorEnvelope {
   );
 }
 
+async function extractErrorMessage(
+  response: Response,
+  fallbackMessage: string,
+): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    if (isApiErrorEnvelope(body)) {
+      return body.error.message;
+    }
+  } catch {
+    // Keep fallback message when response body is not JSON.
+  }
+  return `${fallbackMessage} (HTTP ${response.status}).`;
+}
+
 /**
  * Fetches the current backend service health status from `/api/v1/health`.
  *
  * @param signal Optional AbortSignal to cancel the in-flight request.
  * @returns The parsed HealthStatus response from the API.
- * @throws Error if the network request fails or returns a non-OK status.
  */
 export async function fetchHealthStatus(
   signal?: AbortSignal,
@@ -32,18 +47,70 @@ export async function fetchHealthStatus(
   });
 
   if (!response.ok) {
-    let message = `Health check failed with status ${response.status}.`;
-    try {
-      const body: unknown = await response.json();
-      if (isApiErrorEnvelope(body)) {
-        message = body.error.message;
-      }
-    } catch {
-      // Keep the default HTTP status message if response body is not JSON.
-    }
-    throw new Error(message);
+    throw new Error(
+      await extractErrorMessage(response, 'Health check failed'),
+    );
   }
 
   const data: unknown = await response.json();
   return data as HealthStatus;
+}
+
+/**
+ * Fetches live or fallback air quality, weather, and safety conditions for a city.
+ *
+ * @param city City name to query.
+ * @param signal Optional AbortSignal to cancel the in-flight request.
+ * @returns The ConditionsResponse payload.
+ */
+export async function fetchConditions(
+  city: string,
+  signal?: AbortSignal,
+): Promise<ConditionsResponse> {
+  const params = new URLSearchParams({ city: city.trim() });
+  const response = await fetch(`/api/v1/conditions?${params.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not load air quality data'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as ConditionsResponse;
+}
+
+/**
+ * Generates a Gemini-grounded or deterministic-fallback daily safety plan.
+ *
+ * @param payload User city, persona, indoor heating, and language preferences.
+ * @param signal Optional AbortSignal to cancel the in-flight request.
+ * @returns The PlanResponse payload.
+ */
+export async function generatePlan(
+  payload: PlanRequest,
+  signal?: AbortSignal,
+): Promise<PlanResponse> {
+  const response = await fetch('/api/v1/plan', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not generate safety routine'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as PlanResponse;
 }
