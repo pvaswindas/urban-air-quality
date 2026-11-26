@@ -397,4 +397,90 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
     assertNoErrors(monitors);
   });
+
+  test('10. My Setup persists household, custom gear, and activities with zero jargon', async ({
+    page,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await dismissOnboardingIfVisible(page);
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    await page.getByRole('button', { name: 'My Setup' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'My Setup' }),
+    ).toBeVisible();
+
+    await page.locator('#member-name').fill('Kabir');
+    await page.getByRole('button', { name: 'Asthma', exact: true }).click();
+    await page.getByRole('button', { name: '+ Add member' }).click();
+    await expect(page.getByText('Kabir')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Home & Gear' }).click();
+    await page.getByRole('button', { name: /HEPA Air Purifier/i }).click();
+    await page.locator('#custom-gear-input').fill('Bedroom Dyson');
+    await page.getByRole('button', { name: 'Add gear' }).click();
+    await expect(page.getByText('Bedroom Dyson')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Lifestyle' }).click();
+    await page.locator('#act-name').fill('Morning Run');
+    await page.getByRole('button', { name: '+ Add activity' }).click();
+    await expect(page.getByText('Morning Run')).toBeVisible();
+
+    const setupPutPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/setup') &&
+        res.request().method() === 'PUT',
+    );
+    const planAfterSetup = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await page
+      .getByRole('button', { name: 'Save setup & refresh plan' })
+      .click();
+    const putRes = await setupPutPromise;
+    expect(putRes.status()).toBe(200);
+    const planRes = await planAfterSetup;
+    expect(planRes.status()).toBe(200);
+
+    await expect(
+      page.getByRole('heading', { name: 'Household protection' }),
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(
+      page
+        .locator('section[aria-labelledby="household-protection-heading"]')
+        .getByText('Kabir'),
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toContain('gemini-');
+    expect(bodyText).not.toContain('Firestore');
+    expect(bodyText).not.toContain('Local Memory');
+    expect(bodyText).not.toContain('deterministic-fallback');
+
+    await page.getByRole('button', { name: 'My Setup' }).click();
+    const setupDialog = page.locator('div[role="dialog"]');
+    await expect(setupDialog.getByText(/Kabir/)).toBeVisible({
+      timeout: 10_000,
+    });
+    await setupDialog.getByRole('tab', { name: 'Home & Gear' }).click();
+    await expect(setupDialog.getByText('Bedroom Dyson')).toBeVisible();
+    await setupDialog.getByRole('tab', { name: 'Lifestyle' }).click();
+    await expect(setupDialog.getByText('Morning Run')).toBeVisible();
+    await setupDialog.getByRole('button', { name: 'Close' }).click();
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+    assertNoErrors(monitors);
+  });
 });
