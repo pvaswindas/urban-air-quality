@@ -83,3 +83,10 @@
 2. **Why they were selected:** Eliminated dashboard clutter, added a thumb-friendly 4-tab mobile bottom bar (`Today`, `Places`, `Household`, `Profile`) with safe-area padding, converted modals to bottom sheets on `< sm`, and improved contrast behind the Hero.
 3. **Prompt & design notes:** Replaced `.bento-tilt` with restrained `surface-card` surfaces (`bg-slate-900/70 backdrop-blur-xl border-white/[0.08]`), softened `AtmosphereCanvas` opacity, and added Test 11 verifying mobile bottom navigation and zero developer jargon.
 4. **GenAI vs. human verification:** GenAI authored the visual polish, `MobileNav.tsx`, bottom-sheet modal layouts, and Step 11 E2E test; `npm run build` and all 22 Playwright E2E tests passed locally.
+
+## 2026-11-27 — Build Step 12: Quick Verdicts, Multi-Place Day Timeline & Travel Detection
+
+1. **Tools used:** FastAPI, Pydantic v2, `asyncio.gather`, React 18, TypeScript, Tailwind CSS, and Playwright E2E.
+2. **Why they were selected:** Added zero-Gemini deterministic 1-tap activity verdicts (`POST /api/v1/verdict`), concurrent multi-place day evaluation (`GET /api/v1/account/timeline`) with >30 km travel comparison, and 12-hour ventilation guidance formatting (`rules.py`) so no raw ISO timestamps appear in consumer copy.
+3. **Prompt & design notes:** Added `QuickVerdictCard.tsx` ("Should I do this now?"), `PlaceTimelineCard.tsx` ("Your day across places"), contextual travel banner in `App.tsx`, backend unit tests (`test_verdict_timeline.py`), and Playwright Test 12.
+4. **GenAI vs. human verification:** GenAI authored the Step 12 backend endpoints, frontend cards, and tests; `ruff check`, `ruff format --check`, `mypy`, `pytest` (57 passed, 85.66% coverage), `npm run build`, and all 24 Playwright desktop/mobile E2E tests passed locally.
