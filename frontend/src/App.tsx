@@ -1,412 +1,321 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AtmosphereCanvas } from './components/AtmosphereCanvas';
 import { ForecastStrip } from './components/ForecastStrip';
+import { OnboardingModal } from './components/OnboardingModal';
+import { ProfileDrawer } from './components/ProfileDrawer';
 import { RoutinePanel } from './components/RoutinePanel';
-import { SafetyCards } from './components/SafetyCards';
-import { fetchConditions, generatePlan } from './lib/api';
-import type {
-  ConditionsResponse,
-  IndoorHeatingType,
-  LanguageType,
-  PersonaType,
-  PlanResponse,
-} from './types/conditions';
+import { ColdCoBanner, VerdictCard } from './components/SafetyCards';
+import { TopBar } from './components/TopBar';
+import { generatePlan } from './lib/api';
+import {
+  getDefaultProfile,
+  loadSavedProfile,
+  resetProfile,
+  saveProfile,
+} from './lib/profile';
+import type { LanguageType, PlanRequest, PlanResponse } from './types/conditions';
+import type { LocationTarget, UserProfile } from './types/profile';
 
-const QUICK_CITIES = [
-  'Delhi',
-  'Mumbai',
-  'Bengaluru',
-  'Kozhikode',
-  'Shimla',
-  'Kolkata',
-] as const;
+function getAmbientGlowClass(naqiIndex: number | undefined): string {
+  if (naqiIndex === undefined || naqiIndex <= 100) {
+    return 'from-teal-500/15 via-slate-950 to-slate-950';
+  }
+  if (naqiIndex <= 200) {
+    return 'from-amber-500/15 via-slate-950 to-slate-950';
+  }
+  return 'from-rose-600/20 via-slate-950 to-slate-950';
+}
 
 function getNaqiBadgeClass(category: string): string {
   switch (category) {
     case 'Good':
-      return 'border-emerald-300 bg-emerald-100 text-emerald-950';
+      return 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200';
     case 'Satisfactory':
-      return 'border-lime-300 bg-lime-100 text-lime-950';
+      return 'border-lime-400/40 bg-lime-500/20 text-lime-200';
     case 'Moderately Polluted':
-      return 'border-amber-300 bg-amber-100 text-amber-950';
+      return 'border-amber-400/40 bg-amber-500/20 text-amber-200';
     case 'Poor':
-      return 'border-orange-400 bg-orange-100 text-orange-950';
+      return 'border-orange-400/40 bg-orange-500/20 text-orange-200';
     case 'Very Poor':
-      return 'border-rose-400 bg-rose-100 text-rose-950';
+      return 'border-rose-400/40 bg-rose-500/20 text-rose-200';
     default:
-      return 'border-red-700 bg-red-100 text-red-950';
+      return 'border-red-500/60 bg-red-600/25 text-red-100';
   }
 }
 
 /**
- * Root VayuSaathi dashboard wired to `/api/v1/conditions` and `/api/v1/plan`.
+ * Root VayuSaathi atmospheric dashboard powered by a single-call
+ * `POST /api/v1/plan` flow and persistent localStorage user preferences.
  */
 export function App(): JSX.Element {
-  const [city, setCity] = useState<string>('Delhi');
-  const [persona, setPersona] = useState<PersonaType>('general');
-  const [indoorHeating, setIndoorHeating] =
-    useState<IndoorHeatingType>('none');
-  const [hasAirPurifier, setHasAirPurifier] = useState<boolean>(false);
-  const [language, setLanguage] = useState<LanguageType>('en');
+  const initialSaved = loadSavedProfile();
+  const [profile, setProfile] = useState<UserProfile>(
+    () => initialSaved ?? getDefaultProfile(),
+  );
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(
+    () => initialSaved === null,
+  );
+  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
 
-  const [conditions, setConditions] = useState<ConditionsResponse | null>(null);
+  const [activeTarget, setActiveTarget] = useState<LocationTarget>(() => ({
+    kind: 'city',
+    city: (initialSaved ?? getDefaultProfile()).homeCity,
+  }));
+
   const [plan, setPlan] = useState<PlanResponse | null>(null);
-  const [isLoadingConditions, setIsLoadingConditions] = useState<boolean>(true);
-  const [isGeneratingPlan, setIsGeneratingPlan] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const abortControllerRef = useRef<AbortController | null>(null);
 
-  const loadCityConditions = useCallback(
-    async (targetCity: string, signal?: AbortSignal): Promise<void> => {
-      if (!targetCity.trim()) {
-        return;
-      }
-      setIsLoadingConditions(true);
+  const fetchPlanFor = useCallback(
+    async (target: LocationTarget, activeProfile: UserProfile): Promise<void> => {
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      setIsLoading(true);
       setErrorMessage('');
+
+      const payload: PlanRequest = {
+        ...(target.kind === 'city'
+          ? { city: target.city }
+          : { lat: target.lat, lon: target.lon }),
+        persona: activeProfile.persona,
+        activities: activeProfile.activities,
+        indoor_heating: activeProfile.indoorHeating,
+        has_air_purifier: activeProfile.hasAirPurifier,
+        language: activeProfile.language,
+      };
+
       try {
-        const data = await fetchConditions(targetCity, signal);
-        setConditions(data);
+        const result = await generatePlan(payload, controller.signal);
+        if (!controller.signal.aborted) {
+          setPlan(result);
+        }
       } catch (err: unknown) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
-        setErrorMessage(
-          err instanceof Error
-            ? err.message
-            : 'Unable to load air quality conditions. Try again.',
-        );
+        if (!controller.signal.aborted) {
+          setErrorMessage(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load air quality and safety routine. Try again.',
+          );
+        }
       } finally {
-        setIsLoadingConditions(false);
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+        }
       }
     },
     [],
   );
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadCityConditions('Delhi', controller.signal);
+    void fetchPlanFor(activeTarget, profile);
     return () => {
-      controller.abort();
+      abortControllerRef.current?.abort();
     };
-  }, [loadCityConditions]);
+  }, [activeTarget, profile, fetchPlanFor]);
 
-  const handleQuickCity = (selectedCity: string): void => {
-    setCity(selectedCity);
-    setPlan(null);
-    void loadCityConditions(selectedCity);
+  const handleSelectCity = (city: string): void => {
+    setActiveTarget({ kind: 'city', city });
   };
 
-  const handleSubmit = async (
-    event: FormEvent<HTMLFormElement>,
-  ): Promise<void> => {
-    event.preventDefault();
-    if (!city.trim()) {
-      setErrorMessage('Enter a city name to generate your safe routine.');
-      return;
-    }
-    setIsGeneratingPlan(true);
-    setErrorMessage('');
-    try {
-      const response = await generatePlan({
-        city: city.trim(),
-        persona,
-        activities: ['Morning commute', 'Evening errands'],
-        indoor_heating: indoorHeating,
-        has_air_purifier: hasAirPurifier,
-        language,
-      });
-      setConditions(response.conditions);
-      setPlan(response);
-    } catch (err: unknown) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : 'Unable to generate your daily routine. Try again.',
-      );
-    } finally {
-      setIsGeneratingPlan(false);
-    }
+  const handleUseGeolocation = (): void => {
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setActiveTarget({
+          kind: 'coords',
+          lat: Number(position.coords.latitude.toFixed(4)),
+          lon: Number(position.coords.longitude.toFixed(4)),
+          label: 'Near me',
+        });
+      },
+      () => {
+        setErrorMessage(
+          'Location permission was denied. Search a city or pick a saved pill.',
+        );
+      },
+      { timeout: 8000 },
+    );
   };
+
+  const handleLanguageChange = (language: LanguageType): void => {
+    const updated = { ...profile, language };
+    setProfile(updated);
+    saveProfile(updated);
+  };
+
+  const handleSaveProfile = (updated: UserProfile): void => {
+    setProfile(updated);
+    saveProfile(updated);
+    setIsDrawerOpen(false);
+    setActiveTarget({ kind: 'city', city: updated.homeCity });
+  };
+
+  const handleCompleteOnboarding = (updated: UserProfile): void => {
+    setProfile(updated);
+    saveProfile(updated);
+    setShowOnboarding(false);
+    setActiveTarget({ kind: 'city', city: updated.homeCity });
+  };
+
+  const handleSkipOnboarding = (): void => {
+    saveProfile(profile);
+    setShowOnboarding(false);
+  };
+
+  const handleResetProfile = (): void => {
+    const defaults = resetProfile();
+    setProfile(defaults);
+    setIsDrawerOpen(false);
+    setActiveTarget({ kind: 'city', city: defaults.homeCity });
+  };
+
+  const conditions = plan?.conditions ?? null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto max-w-4xl px-4 py-4 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-                VayuSaathi
-              </h1>
-              <p className="mt-0.5 text-sm text-slate-600">
-                Urban air quality and winter health assistant for India
-              </p>
-            </div>
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
-              CPCB NAQI + WHO 2021
-            </span>
-          </div>
-        </div>
-      </header>
+    <div
+      className={`min-h-screen flex flex-col bg-slate-950 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] ${getAmbientGlowClass(conditions?.naqi.index)} text-slate-100`}
+    >
+      <TopBar
+        profile={profile}
+        activeTarget={activeTarget}
+        isLoading={isLoading}
+        onSelectCity={handleSelectCity}
+        onUseGeolocation={handleUseGeolocation}
+        onChangeLanguage={handleLanguageChange}
+        onOpenProfile={() => setIsDrawerOpen(true)}
+      />
 
-      <main className="mx-auto w-full max-w-4xl flex-1 space-y-6 px-4 py-6 sm:px-6">
-        <section
-          aria-labelledby="controls-heading"
-          className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
-        >
-          <h2
-            id="controls-heading"
-            className="text-base font-semibold text-slate-900 sm:text-lg"
-          >
-            City and household profile
-          </h2>
-
-          <div className="mt-3 flex flex-wrap gap-2">
-            {QUICK_CITIES.map((quickCity) => (
-              <button
-                key={quickCity}
-                type="button"
-                onClick={() => handleQuickCity(quickCity)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
-                  city.trim().toLowerCase() === quickCity.toLowerCase()
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                {quickCity}
-              </button>
-            ))}
-          </div>
-
-          <form
-            onSubmit={(e) => void handleSubmit(e)}
-            className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2"
-          >
-            <div>
-              <label
-                htmlFor="city-input"
-                className="block text-xs font-medium text-slate-700"
-              >
-                City name
-              </label>
-              <input
-                id="city-input"
-                type="text"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                placeholder="Enter an Indian or global city"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/20"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="persona-select"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Persona
-              </label>
-              <select
-                id="persona-select"
-                value={persona}
-                onChange={(e) => setPersona(e.target.value as PersonaType)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/20"
-              >
-                <option value="general">General adult</option>
-                <option value="child">Child</option>
-                <option value="elderly">Elderly</option>
-                <option value="asthma_respiratory">Asthma / respiratory</option>
-                <option value="outdoor_worker">Outdoor worker</option>
-                <option value="runner_athlete">Runner / athlete</option>
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="heating-select"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Indoor heating
-              </label>
-              <select
-                id="heating-select"
-                value={indoorHeating}
-                onChange={(e) =>
-                  setIndoorHeating(e.target.value as IndoorHeatingType)
-                }
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/20"
-              >
-                <option value="none">None</option>
-                <option value="electric_heater">Electric heater</option>
-                <option value="angithi_charcoal">Angithi / charcoal</option>
-                <option value="gas_geyser">Gas geyser</option>
-                <option value="wood_stove">Wood stove</option>
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="language-select"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Plan language
-              </label>
-              <select
-                id="language-select"
-                value={language}
-                onChange={(e) => setLanguage(e.target.value as LanguageType)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/20"
-              >
-                <option value="en">English</option>
-                <option value="hi">Hindi</option>
-                <option value="hinglish">Hinglish</option>
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2 sm:col-span-2">
-              <input
-                id="purifier-toggle"
-                type="checkbox"
-                checked={hasAirPurifier}
-                onChange={(e) => setHasAirPurifier(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
-              />
-              <label
-                htmlFor="purifier-toggle"
-                className="text-sm text-slate-700"
-              >
-                Household has an ozone-free HEPA air purifier
-              </label>
-            </div>
-
-            <div className="sm:col-span-2">
-              <button
-                type="submit"
-                disabled={isGeneratingPlan}
-                className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 sm:w-auto"
-              >
-                {isGeneratingPlan ? 'Generating routine...' : 'Get Safe Routine'}
-              </button>
-            </div>
-          </form>
-        </section>
-
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-6">
         <div aria-live="polite" className="space-y-6">
           {errorMessage !== '' && (
             <div
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"
+              className="rounded-2xl border border-rose-500/40 bg-rose-950/60 p-4 text-sm text-rose-100"
             >
               {errorMessage}
             </div>
           )}
 
-          {isLoadingConditions && conditions === null && (
-            <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
-              Loading live air quality and weather conditions...
+          {isLoading && plan === null && (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div className="skeleton-shimmer h-64 rounded-2xl border border-white/10 lg:col-span-5" />
+              <div className="skeleton-shimmer h-64 rounded-2xl border border-white/10 lg:col-span-7" />
+              <div className="skeleton-shimmer h-56 rounded-2xl border border-white/10 lg:col-span-12" />
             </div>
           )}
 
-          {conditions !== null && (
+          {conditions !== null && plan !== null && (
             <>
-              <section
-                aria-labelledby="hero-heading"
-                className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h2
-                      id="hero-heading"
-                      className="text-lg font-bold text-slate-900 sm:text-xl"
-                    >
-                      {conditions.location.name}
-                      {conditions.location.admin1 !== null
-                        ? `, ${conditions.location.admin1}`
-                        : ''}
-                    </h2>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Dominant pollutant:{' '}
-                      <span className="font-mono uppercase text-slate-700">
-                        {conditions.naqi.dominant_pollutant}
-                      </span>
-                    </p>
-                  </div>
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <section
+                  aria-labelledby="hero-naqi-heading"
+                  className="bento-tilt relative min-h-[260px] overflow-hidden rounded-2xl border border-white/10 bg-slate-900/60 p-5 backdrop-blur-md lg:col-span-5"
+                >
+                  <AtmosphereCanvas
+                    naqiIndex={conditions.naqi.index}
+                    windKph={conditions.weather.wind_kph}
+                    coldAlert={conditions.safety.cold_alert}
+                  />
 
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                      conditions.is_fallback
-                        ? 'bg-amber-100 text-amber-900'
-                        : 'bg-emerald-100 text-emerald-900'
-                    }`}
-                  >
-                    {conditions.is_fallback
-                      ? 'Modelled Fallback'
-                      : 'Live Station'}
-                  </span>
-                </div>
+                  <div className="relative z-10 flex h-full flex-col justify-between">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <h2
+                          id="hero-naqi-heading"
+                          className="text-lg font-bold text-white sm:text-xl"
+                        >
+                          {conditions.location.name}
+                          {conditions.location.admin1 !== null
+                            ? `, ${conditions.location.admin1}`
+                            : ''}
+                        </h2>
+                        <p className="mt-0.5 text-xs text-slate-300">
+                          Dominant:{' '}
+                          <span className="font-mono uppercase text-white">
+                            {conditions.naqi.dominant_pollutant}
+                          </span>
+                        </p>
+                      </div>
 
-                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div className="rounded-lg bg-slate-50 p-3">
-                    <p className="text-xs font-medium text-slate-500">
-                      CPCB NAQI
-                    </p>
-                    <div className="mt-1 flex flex-wrap items-baseline gap-2">
-                      <span className="text-3xl font-bold text-slate-900">
-                        {conditions.naqi.index}
-                      </span>
                       <span
-                        className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${getNaqiBadgeClass(conditions.naqi.category)}`}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                          conditions.is_fallback
+                            ? 'border-amber-400/30 bg-amber-500/15 text-amber-200'
+                            : 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
+                        }`}
                       >
-                        {conditions.naqi.category}
+                        {conditions.is_fallback
+                          ? 'Modelled Fallback'
+                          : 'Live Station'}
+                      </span>
+                    </div>
+
+                    <div className="my-4">
+                      <p className="text-xs font-medium uppercase tracking-wider text-slate-300">
+                        CPCB NAQI
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-baseline gap-3">
+                        <span className="text-5xl font-extrabold tracking-tight text-white sm:text-6xl">
+                          {conditions.naqi.index}
+                        </span>
+                        <span
+                          className={`rounded-full border px-3 py-1 text-xs font-bold ${getNaqiBadgeClass(conditions.naqi.category)}`}
+                        >
+                          {conditions.naqi.category}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-xs">
+                      <span className="font-semibold text-teal-300">
+                        {conditions.naqi.who_pm25_multiple !== null
+                          ? `${conditions.naqi.who_pm25_multiple}× WHO 2021`
+                          : 'WHO ratio N/A'}
+                      </span>
+                      <span className="text-slate-300">
+                        PM2.5:{' '}
+                        {conditions.pollutants.pm2_5 !== null
+                          ? `${conditions.pollutants.pm2_5} µg/m³`
+                          : 'N/A'}
                       </span>
                     </div>
                   </div>
+                </section>
 
-                  <div className="rounded-lg bg-slate-50 p-3">
-                    <p className="text-xs font-medium text-slate-500">
-                      PM2.5 vs WHO 2021 (15 µg/m³)
-                    </p>
-                    <p className="mt-1 text-2xl font-bold text-slate-900">
-                      {conditions.naqi.who_pm25_multiple !== null
-                        ? `${conditions.naqi.who_pm25_multiple}× WHO`
-                        : 'N/A'}
-                    </p>
-                    <p className="text-xs text-slate-600">
-                      {conditions.pollutants.pm2_5 !== null
-                        ? `${conditions.pollutants.pm2_5} µg/m³`
-                        : 'PM2.5 unavailable'}
-                    </p>
-                  </div>
-
-                  <div className="rounded-lg bg-slate-50 p-3">
-                    <p className="text-xs font-medium text-slate-500">
-                      Weather
-                    </p>
-                    <p className="mt-1 text-2xl font-bold text-slate-900">
-                      {conditions.weather.temp_c}°C
-                    </p>
-                    <p className="text-xs text-slate-600">
-                      Feels like {conditions.weather.feels_like_c}°C · Wind{' '}
-                      {conditions.weather.wind_kph} km/h
-                    </p>
-                  </div>
+                <div className="lg:col-span-7">
+                  <VerdictCard
+                    naqi={conditions.naqi}
+                    safety={conditions.safety}
+                    weather={conditions.weather}
+                  />
                 </div>
-              </section>
+              </div>
 
-              <ForecastStrip hourlyWindow={conditions.hourly_window} />
-
-              <SafetyCards
+              <ColdCoBanner
                 safety={conditions.safety}
                 weather={conditions.weather}
               />
+
+              <ForecastStrip hourlyWindow={conditions.hourly_window} />
+
+              <RoutinePanel
+                plan={plan}
+                displayName={profile.displayName}
+              />
             </>
           )}
-
-          {plan !== null && <RoutinePanel plan={plan} />}
         </div>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white">
-        <div className="mx-auto max-w-4xl px-4 py-4 sm:px-6">
-          <p className="text-xs leading-relaxed text-slate-600">
-            <strong className="font-semibold text-slate-800">
+      <footer className="border-t border-white/10 bg-slate-950/80">
+        <div className="mx-auto max-w-6xl px-4 py-4 sm:px-6">
+          <p className="text-xs leading-relaxed text-slate-400">
+            <strong className="font-semibold text-slate-200">
               Not medical advice:
             </strong>{' '}
             VayuSaathi provides environmental and general wellness guidance
@@ -415,6 +324,23 @@ export function App(): JSX.Element {
           </p>
         </div>
       </footer>
+
+      {showOnboarding && (
+        <OnboardingModal
+          initialProfile={profile}
+          onComplete={handleCompleteOnboarding}
+          onSkip={handleSkipOnboarding}
+        />
+      )}
+
+      <ProfileDrawer
+        key={`${profile.homeCity}-${profile.persona}-${profile.language}-${isDrawerOpen ? 'open' : 'closed'}`}
+        isOpen={isDrawerOpen}
+        profile={profile}
+        onClose={() => setIsDrawerOpen(false)}
+        onSave={handleSaveProfile}
+        onReset={handleResetProfile}
+      />
     </div>
   );
 }
