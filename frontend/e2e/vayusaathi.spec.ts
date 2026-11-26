@@ -193,7 +193,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await dismissOnboardingIfVisible(page);
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
-    await page.getByRole('button', { name: /Profile/i }).click();
+    await page.getByRole('button', { name: /Profile/i }).last().click();
     await expect(
       page.getByRole('heading', { name: 'Profile & preferences' }),
     ).toBeVisible();
@@ -407,7 +407,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await dismissOnboardingIfVisible(page);
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
-    await page.getByRole('button', { name: 'My Setup' }).click();
+    await page.getByRole('button', { name: /My Setup|Household/i }).first().click();
     await expect(
       page.getByRole('heading', { name: 'My Setup' }),
     ).toBeVisible();
@@ -464,7 +464,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     expect(bodyText).not.toContain('Local Memory');
     expect(bodyText).not.toContain('deterministic-fallback');
 
-    await page.getByRole('button', { name: 'My Setup' }).click();
+    await page.getByRole('button', { name: /My Setup|Household/i }).first().click();
     const setupDialog = page.locator('div[role="dialog"]');
     await expect(setupDialog.getByText(/Kabir/)).toBeVisible({
       timeout: 10_000,
@@ -480,6 +480,58 @@ test.describe('VayuSaathi live E2E journeys', () => {
       innerWidth: window.innerWidth,
     }));
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+    assertNoErrors(monitors);
+  });
+
+  test('11. Mobile bottom nav opens Places, Household, and Profile sheets cleanly', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await dismissOnboardingIfVisible(page);
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    if (isMobile) {
+      const mobileNav = page.getByRole('navigation', {
+        name: 'Mobile navigation',
+      });
+      await expect(mobileNav).toBeVisible();
+
+      await mobileNav.getByRole('button', { name: 'Places' }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Saved places' }),
+      ).toBeVisible();
+      await page.getByRole('button', { name: 'Close' }).click();
+
+      await mobileNav.getByRole('button', { name: 'Household' }).click();
+      await expect(
+        page.getByRole('heading', { name: 'My Setup' }),
+      ).toBeVisible();
+      await page.getByRole('button', { name: 'Close' }).click();
+
+      await mobileNav.getByRole('button', { name: 'Profile' }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Profile & preferences' }),
+      ).toBeVisible();
+      await page.getByRole('button', { name: 'Close' }).click();
+    }
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toMatch(/\b202\d-\d{2}-\d{2}T/);
+    expect(bodyText).not.toContain('gemini-');
+    expect(bodyText).not.toContain('Firestore');
+    expect(bodyText).not.toContain('Local Memory');
+    expect(bodyText).not.toContain('Modelled Fallback');
+    expect(bodyText).not.toContain('Bearer');
 
     assertNoErrors(monitors);
   });
