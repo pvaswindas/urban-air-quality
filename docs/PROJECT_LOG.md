@@ -69,3 +69,10 @@
 2. **Why they were selected:** Verified real end-to-end journeys (single-plan boot, Guest Mode, city & language switching, daily check-in & symptom formatting, Profile drawer, clipboard copy, and mobile responsiveness) against the real FastAPI + OpenAQ/Open-Meteo + Gemini stack.
 3. **Prompt & design notes:** Caught and fixed a duplicate `"Call Call ..."` prefix on emergency helpline links in `RoutinePanel.tsx`, and added `E2E_PORT` support in `playwright.config.ts` so E2E runs cleanly with `RATE_LIMIT_ENABLED=false` even when port 8000 is occupied.
 4. **GenAI vs. human verification:** GenAI authored `playwright.config.ts` and `e2e/vayusaathi.spec.ts`; all 12 desktop and mobile E2E tests passed in 1.0m with zero console, page, or 5xx errors.
+
+## 2026-11-27 — Build Step 10: Household risk floor, My Setup UI, and cause-and-effect routines
+
+1. **Tools used:** FastAPI, Pydantic v2, deterministic safety rules, Gemini structured output, React 18, TypeScript, Playwright, Ruff, `mypy`, and `pytest`.
+2. **Why they were selected:** Synthesized household members, health sensitivities, home gear/custom items, and lifestyle schedules into deterministic per-member alerts and cause-and-effect routines without exposing developer jargon.
+3. **Prompt & design notes:** Added `MemberAlert`, `why_it_matters`, `evaluate_household_alerts`, `apply_setup_safety_overrides`, `SetupModal.tsx` (3 tabs: Household, Home & Gear, Lifestyle), `HouseholdShield`, and removed `gemini-*` / `Firestore` / `Local Memory` badges from visible UI.
+4. **GenAI vs. human verification:** GenAI authored the backend rules/planner upgrades, `test_household_plan.py`, `SetupModal.tsx`, and Step 10 E2E tests; all backend checks, `npm run build`, and Playwright desktop/mobile E2E tests passed locally.
