@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.auth import Actor, get_current_actor, require_authenticated_actor
 from app.core.config import Settings, get_settings
@@ -12,6 +12,7 @@ from app.schemas.account import (
     MigrateGuestRequest,
     SavedPlace,
     SavedPlaceCreate,
+    TimelineResponse,
     UserSetup,
 )
 from app.services.memory_store import (
@@ -22,6 +23,7 @@ from app.services.memory_store import (
     get_memory_store,
     validate_user_id,
 )
+from app.services.timeline import build_place_timeline
 
 router = APIRouter(tags=["account"])
 
@@ -204,3 +206,23 @@ async def delete_saved_place(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
+
+
+@router.get("/account/timeline", response_model=TimelineResponse)
+async def get_account_timeline(
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    store: Annotated[MemoryStore, Depends(_get_store)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    current_lat: Annotated[float | None, Query(ge=-90.0, le=90.0)] = None,
+    current_lon: Annotated[float | None, Query(ge=-180.0, le=180.0)] = None,
+    current_naqi: Annotated[int | None, Query(ge=0, le=500)] = None,
+) -> TimelineResponse:
+    """Return multi-place air quality timeline and optional travel alert."""
+    saved_places = await store.list_places(actor.user_id)
+    return await build_place_timeline(
+        saved_places=saved_places,
+        openaq_api_key=settings.openaq_api_key,
+        current_lat=current_lat,
+        current_lon=current_lon,
+        current_naqi=current_naqi,
+    )
