@@ -27,3 +27,10 @@
 2. **Why they were selected:** Structured Gemini output keeps responses schema-valid while post-generation guardrails and deterministic fallback guarantee safety invariants even when `GEMINI_API_KEY` is missing or rate-limited.
 3. **Prompt & design notes:** Extracted `build_conditions` into `conditions_service.py` so `GET /api/v1/conditions` and `POST /api/v1/plan` share identical NAQI and safety logic; built the responsive React dashboard with relative `/api/v1/...` paths for Cloud Run.
 4. **GenAI vs. human verification:** GenAI implemented `schemas/plan.py`, `services/planner.py`, `routers/plan.py`, `test_plan_api.py`, and the React dashboard components; all backend lint/type/coverage checks (33 passed, 92.45% coverage) and `npm run build` passed locally.
+
+## 2026-11-26 — Build Step 5: Atmospheric 3D UI, User Profile, and Bento Dashboard
+
+1. **Tools used:** React 18, TypeScript (strict), Tailwind CSS v3, HTML5 `<canvas>` 3D perspective projection, `localStorage`, and browser Geolocation API.
+2. **Why they were selected:** Delivered an Apple Weather / IQAir-inspired atmospheric UI with zero heavy 3D bundle bloat (`three` avoided), single-call `POST /api/v1/plan` loading, and persistent client-side personalization.
+3. **Prompt & design notes:** Added `AtmosphereCanvas.tsx` (NAQI/wind/cold-wave reactive particles with `prefers-reduced-motion`), 2-step skippable onboarding, slide-over `ProfileDrawer.tsx`, interactive 24h PM2.5 scrubbing chart, 3D flip Myth-Buster cards, and clickable Indian emergency helpline links.
+4. **GenAI vs. human verification:** GenAI authored all frontend components and types; `tsc --noEmit && vite build` passed with zero TypeScript or bundler errors.
