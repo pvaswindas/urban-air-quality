@@ -1,19 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AtmosphereCanvas } from './components/AtmosphereCanvas';
+import { ExposureMemoryCard } from './components/ExposureMemoryCard';
 import { ForecastStrip } from './components/ForecastStrip';
 import { OnboardingModal } from './components/OnboardingModal';
 import { ProfileDrawer } from './components/ProfileDrawer';
 import { RoutinePanel } from './components/RoutinePanel';
 import { ColdCoBanner, VerdictCard } from './components/SafetyCards';
 import { TopBar } from './components/TopBar';
-import { generatePlan } from './lib/api';
+import {
+  fetchMemory,
+  generatePlan,
+  syncProfileToMemory,
+} from './lib/api';
 import {
   getDefaultProfile,
+  getOrCreateUserId,
   loadSavedProfile,
   resetProfile,
   saveProfile,
+  toSyncedProfile,
 } from './lib/profile';
-import type { LanguageType, PlanRequest, PlanResponse } from './types/conditions';
+import type {
+  LanguageType,
+  MemoryResponse,
+  PlanRequest,
+  PlanResponse,
+} from './types/conditions';
 import type { LocationTarget, UserProfile } from './types/profile';
 
 function getAmbientGlowClass(naqiIndex: number | undefined): string {
@@ -48,6 +60,7 @@ function getNaqiBadgeClass(category: string): string {
  * `POST /api/v1/plan` flow and persistent localStorage user preferences.
  */
 export function App(): JSX.Element {
+  const [userId] = useState<string>(() => getOrCreateUserId());
   const initialSaved = loadSavedProfile();
   const [profile, setProfile] = useState<UserProfile>(
     () => initialSaved ?? getDefaultProfile(),
@@ -63,6 +76,7 @@ export function App(): JSX.Element {
   }));
 
   const [plan, setPlan] = useState<PlanResponse | null>(null);
+  const [memory, setMemory] = useState<MemoryResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string>('');
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -85,6 +99,7 @@ export function App(): JSX.Element {
         indoor_heating: activeProfile.indoorHeating,
         has_air_purifier: activeProfile.hasAirPurifier,
         language: activeProfile.language,
+        user_id: userId,
       };
 
       try {
@@ -109,8 +124,24 @@ export function App(): JSX.Element {
         }
       }
     },
-    [],
+    [userId],
   );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchMemory(userId, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setMemory(res);
+        }
+      })
+      .catch(() => {
+        // Memory card degrades gracefully if offline or aborted.
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [userId]);
 
   useEffect(() => {
     void fetchPlanFor(activeTarget, profile);
@@ -153,6 +184,11 @@ export function App(): JSX.Element {
     saveProfile(updated);
     setIsDrawerOpen(false);
     setActiveTarget({ kind: 'city', city: updated.homeCity });
+    void syncProfileToMemory(userId, toSyncedProfile(updated))
+      .then((res) => setMemory(res))
+      .catch(() => {
+        // Keep localStorage as instant cache if background sync fails.
+      });
   };
 
   const handleCompleteOnboarding = (updated: UserProfile): void => {
@@ -160,6 +196,16 @@ export function App(): JSX.Element {
     saveProfile(updated);
     setShowOnboarding(false);
     setActiveTarget({ kind: 'city', city: updated.homeCity });
+    void syncProfileToMemory(userId, toSyncedProfile(updated))
+      .then((res) => setMemory(res))
+      .catch(() => {
+        // Keep localStorage as instant cache if background sync fails.
+      });
+  };
+
+  const handleCheckInSuccess = (updatedMemory: MemoryResponse): void => {
+    setMemory(updatedMemory);
+    void fetchPlanFor(activeTarget, profile);
   };
 
   const handleSkipOnboarding = (): void => {
@@ -302,6 +348,13 @@ export function App(): JSX.Element {
               />
 
               <ForecastStrip hourlyWindow={conditions.hourly_window} />
+
+              <ExposureMemoryCard
+                userId={userId}
+                conditions={conditions}
+                memory={memory}
+                onCheckInSuccess={handleCheckInSuccess}
+              />
 
               <RoutinePanel
                 plan={plan}

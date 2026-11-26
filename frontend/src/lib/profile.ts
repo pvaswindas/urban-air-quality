@@ -2,10 +2,12 @@ import type {
   IndoorHeatingType,
   LanguageType,
   PersonaType,
+  SyncedProfile,
 } from '../types/conditions';
 import type { UserProfile } from '../types/profile';
 
 const PROFILE_STORAGE_KEY = 'vayusaathi.profile.v1';
+const USER_ID_STORAGE_KEY = 'vayusaathi.user_id.v1';
 
 export const DEFAULT_SAVED_CITIES: readonly string[] = [
   'Delhi',
@@ -128,4 +130,38 @@ export function resetProfile(): UserProfile {
     // Ignore storage errors.
   }
   return getDefaultProfile();
+}
+
+/**
+ * Returns a stable anonymous device UUID persisted in localStorage.
+ */
+export function getOrCreateUserId(): string {
+  try {
+    const existing = window.localStorage.getItem(USER_ID_STORAGE_KEY);
+    if (existing !== null && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) {
+      return existing;
+    }
+    const generated = crypto.randomUUID();
+    window.localStorage.setItem(USER_ID_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
+/**
+ * Converts a local UserProfile into the backend SyncedProfile schema.
+ */
+export function toSyncedProfile(profile: UserProfile): SyncedProfile {
+  const trimmedName = profile.displayName.trim();
+  return {
+    display_name: trimmedName !== '' ? trimmedName.slice(0, 60) : null,
+    home_city: profile.homeCity,
+    saved_cities: profile.savedCities.slice(0, 8),
+    persona: profile.persona,
+    activities: profile.activities.slice(0, 5),
+    indoor_heating: profile.indoorHeating,
+    has_air_purifier: profile.hasAirPurifier,
+    language: profile.language,
+  };
 }

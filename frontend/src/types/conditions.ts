@@ -121,6 +121,7 @@ export interface PlanRequest {
   indoor_heating: IndoorHeatingType;
   has_air_purifier: boolean;
   language: LanguageType;
+  user_id?: string;
 }
 
 /** Single time-slotted daily routine recommendation. */
@@ -143,4 +144,60 @@ export interface PlanResponse {
   model_used: string;
   is_ai_fallback: boolean;
   disclaimer: string;
+}
+
+export type SymptomType =
+  | 'none'
+  | 'cough'
+  | 'eye_irritation'
+  | 'throat_irritation'
+  | 'breathlessness'
+  | 'fatigue'
+  | 'headache';
+
+/** Synced profile payload stored in Firestore or in-memory backend. */
+export interface SyncedProfile {
+  display_name: string | null;
+  home_city: string;
+  saved_cities: string[];
+  persona: PersonaType;
+  activities: string[];
+  indoor_heating: IndoorHeatingType;
+  has_air_purifier: boolean;
+  language: LanguageType;
+}
+
+/** Daily exposure and symptom check-in request. */
+export interface CheckInRequest {
+  city: string;
+  naqi: number;
+  pm2_5: number;
+  outdoor_minutes: number;
+  wore_n95: boolean;
+  symptoms: SymptomType[];
+  notes?: string | null;
+}
+
+/** Stored daily check-in record. */
+export interface CheckInRecord extends CheckInRequest {
+  date_key: string;
+  logged_at: string;
+}
+
+/** 7-day aggregated exposure and symptom summary. */
+export interface SevenDaySummary {
+  days_logged: number;
+  avg_naqi: number | null;
+  severe_days: number;
+  mask_adherence_pct: number;
+  recent_symptoms: string[];
+  checkins: CheckInRecord[];
+}
+
+/** Response payload from /api/v1/memory/* endpoints. */
+export interface MemoryResponse {
+  user_id: string;
+  storage_backend: 'firestore' | 'in_memory';
+  profile: SyncedProfile | null;
+  summary: SevenDaySummary;
 }

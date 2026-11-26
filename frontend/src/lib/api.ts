@@ -1,4 +1,11 @@
-import type { ConditionsResponse, PlanRequest, PlanResponse } from '../types/conditions';
+import type {
+  CheckInRequest,
+  ConditionsResponse,
+  MemoryResponse,
+  PlanRequest,
+  PlanResponse,
+  SyncedProfile,
+} from '../types/conditions';
 import type { ApiErrorEnvelope, HealthStatus } from '../types/health';
 
 function isApiErrorEnvelope(value: unknown): value is ApiErrorEnvelope {
@@ -113,4 +120,85 @@ export async function generatePlan(
 
   const data: unknown = await response.json();
   return data as PlanResponse;
+}
+
+/**
+ * Fetches synced user profile and 7-day exposure summary.
+ */
+export async function fetchMemory(
+  userId: string,
+  signal?: AbortSignal,
+): Promise<MemoryResponse> {
+  const response = await fetch(`/api/v1/memory/${encodeURIComponent(userId)}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not load 7-day memory'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as MemoryResponse;
+}
+
+/**
+ * Syncs the local user profile to the backend memory store.
+ */
+export async function syncProfileToMemory(
+  userId: string,
+  profile: SyncedProfile,
+): Promise<MemoryResponse> {
+  const response = await fetch(
+    `/api/v1/memory/${encodeURIComponent(userId)}/profile`,
+    {
+      method: 'PUT',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(profile),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not sync profile'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as MemoryResponse;
+}
+
+/**
+ * Logs or updates today's exposure and symptom check-in.
+ */
+export async function logDailyCheckIn(
+  userId: string,
+  checkin: CheckInRequest,
+): Promise<MemoryResponse> {
+  const response = await fetch(
+    `/api/v1/memory/${encodeURIComponent(userId)}/checkin`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(checkin),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not log daily check-in'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as MemoryResponse;
 }
