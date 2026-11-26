@@ -8,6 +8,7 @@ from google import genai
 from google.genai import types
 
 from app.schemas.conditions import ConditionsResponse
+from app.schemas.memory import SevenDaySummary
 from app.schemas.plan import (
     GeminiPlanDraft,
     PlanRequest,
@@ -48,7 +49,11 @@ _SYSTEM_INSTRUCTION = (
     "houseplants for PM2.5 removal.\n"
     "5. Write user-facing text in the requested `language` (`en`, `hi` in "
     "Devanagari, or `hinglish`), while keeping JSON keys and `risk_level` enum "
-    "values strictly in English."
+    "values strictly in English.\n"
+    "6. If `SEVEN_DAY_MEMORY` shows `severe_days >= 2` or respiratory symptoms "
+    "(`cough` or `breathlessness`), prioritize indoor recovery, reduce "
+    "outdoor exertion, and gently remind the user to consult a doctor if "
+    "symptoms persist (without making a medical diagnosis)."
 )
 
 
@@ -70,12 +75,18 @@ def _naqi_to_risk_level(naqi_index: int) -> RiskLevelType:
     return "severe"
 
 
-def _build_prompt(request: PlanRequest, conditions: ConditionsResponse) -> str:
+def _build_prompt(
+    request: PlanRequest,
+    conditions: ConditionsResponse,
+    memory_summary: SevenDaySummary | None = None,
+) -> str:
     """Construct the grounded user prompt for Gemini.
 
     Args:
         request: User profile and preferences.
         conditions: Live or fallback environmental conditions.
+        memory_summary: Optional 7-day exposure and symptom summary.
+        memory_summary: Optional 7-day exposure and symptom summary.
 
     Returns:
         Formatted prompt string embedding the conditions JSON.
@@ -87,10 +98,33 @@ def _build_prompt(request: PlanRequest, conditions: ConditionsResponse) -> str:
         "has_air_purifier": request.has_air_purifier,
         "language": request.language,
     }
+    memory_section = ""
+    if memory_summary is not None and memory_summary.days_logged > 0:
+        compact_memory = {
+            "days_logged": memory_summary.days_logged,
+            "avg_naqi": memory_summary.avg_naqi,
+            "severe_days": memory_summary.severe_days,
+            "mask_adherence_pct": memory_summary.mask_adherence_pct,
+            "recent_symptoms": memory_summary.recent_symptoms,
+        }
+        memory_section = (
+            f"\nSEVEN_DAY_MEMORY:\n{json.dumps(compact_memory, indent=2)}\n"
+        )
     return (
         "Generate a daily safety routine grounded in this data:\n\n"
-        f"USER_PROFILE:\n{json.dumps(profile_payload, indent=2)}\n\n"
+        f"USER_PROFILE:\n{json.dumps(profile_payload, indent=2)}\n"
+        f"{memory_section}\n"
         f"CONDITIONS_JSON:\n{conditions.model_dump_json(indent=2)}\n"
+    )
+
+
+def _has_recovery_trigger(memory_summary: SevenDaySummary | None) -> bool:
+    """Return True if 7-day memory indicates severe exposure or respiratory symptoms."""
+    if memory_summary is None or memory_summary.days_logged == 0:
+        return False
+    respiratory_symptoms = {"cough", "breathlessness"}
+    return memory_summary.severe_days >= 2 or any(
+        sym in respiratory_symptoms for sym in memory_summary.recent_symptoms
     )
 
 
@@ -98,6 +132,7 @@ def _apply_safety_guardrails(
     draft: GeminiPlanDraft,
     request: PlanRequest,
     conditions: ConditionsResponse,
+    memory_summary: SevenDaySummary | None = None,
 ) -> GeminiPlanDraft:
     """Enforce deterministic safety invariants on AI-generated output.
 
@@ -105,6 +140,7 @@ def _apply_safety_guardrails(
         draft: Parsed structured output from Gemini.
         request: Original user request.
         conditions: Grounding environmental conditions.
+        memory_summary: Optional 7-day exposure and symptom summary.
 
     Returns:
         Guardrail-verified GeminiPlanDraft.
@@ -145,6 +181,14 @@ def _apply_safety_guardrails(
                 "chest pain, or severe breathlessness."
             )
 
+    if _has_recovery_trigger(memory_summary):
+        recovery_note = (
+            "7-day exposure recovery: Prioritize indoor rest today and consult "
+            "a doctor if cough or breathlessness persists."
+        )
+        if not any("doctor" in item.lower() for item in indoor_actions):
+            indoor_actions.append(recovery_note)
+
     if not any("houseplant" in m.lower() for m in myth_busters):
         myth_busters.append(
             "Houseplants do not meaningfully lower indoor PM2.5; rely on "
@@ -163,12 +207,14 @@ def _apply_safety_guardrails(
 def build_deterministic_fallback_plan(
     request: PlanRequest,
     conditions: ConditionsResponse,
+    memory_summary: SevenDaySummary | None = None,
 ) -> PlanResponse:
     """Build a complete, safety-compliant PlanResponse without Gemini.
 
     Args:
         request: User profile and preferences.
         conditions: Live or fallback environmental conditions.
+        memory_summary: Optional 7-day exposure and symptom summary.
 
     Returns:
         PlanResponse marked with model_used='deterministic-fallback'.
@@ -263,6 +309,13 @@ def build_deterministic_fallback_plan(
                 "geyser in a closed room due to fatal carbon monoxide risk."
             )
 
+    if _has_recovery_trigger(memory_summary):
+        indoor_actions.append(
+            "7-day exposure recovery: Recent severe smog or respiratory "
+            "symptoms logged — prioritize indoor recovery and consult a doctor "
+            "if symptoms persist."
+        )
+
     emergency_triggers = [
         "Seek urgent care for wheezing, chest tightness, dizziness, or confusion.",
         *(
@@ -329,6 +382,7 @@ async def generate_daily_plan(
     gemini_api_key: str,
     primary_model: str = "",
     fallback_model: str = "",
+    memory_summary: SevenDaySummary | None = None,
 ) -> PlanResponse:
     """Generate a Gemini-grounded daily plan with model and rule fallbacks.
 
@@ -338,6 +392,7 @@ async def generate_daily_plan(
         gemini_api_key: Google AI Studio API key.
         primary_model: Primary Gemini model identifier from environment config.
         fallback_model: Secondary Gemini model identifier from environment config.
+        memory_summary: Optional 7-day exposure and symptom summary.
 
     Returns:
         Grounded PlanResponse from the first succeeding Gemini model or
@@ -349,9 +404,11 @@ async def generate_daily_plan(
             "GEMINI_API_KEY or Gemini models not configured; "
             "using deterministic fallback planner."
         )
-        return build_deterministic_fallback_plan(request, conditions)
+        return build_deterministic_fallback_plan(
+            request, conditions, memory_summary=memory_summary
+        )
 
-    prompt = _build_prompt(request, conditions)
+    prompt = _build_prompt(request, conditions, memory_summary=memory_summary)
     client = genai.Client(api_key=gemini_api_key.strip())
     config = types.GenerateContentConfig(
         system_instruction=_SYSTEM_INSTRUCTION,
@@ -375,7 +432,9 @@ async def generate_daily_plan(
                 raise ValueError("Gemini returned an empty response body.")
 
             draft = GeminiPlanDraft.model_validate_json(raw_text)
-            guarded = _apply_safety_guardrails(draft, request, conditions)
+            guarded = _apply_safety_guardrails(
+                draft, request, conditions, memory_summary=memory_summary
+            )
             return PlanResponse(
                 conditions=conditions,
                 summary=guarded.summary,
@@ -397,4 +456,6 @@ async def generate_daily_plan(
     logger.warning(
         "All configured Gemini models failed; returning deterministic fallback plan."
     )
-    return build_deterministic_fallback_plan(request, conditions)
+    return build_deterministic_fallback_plan(
+        request, conditions, memory_summary=memory_summary
+    )
