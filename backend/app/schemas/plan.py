@@ -49,6 +49,7 @@ class PlanRequest(BaseModel):
     indoor_heating: IndoorHeatingType = "none"
     has_air_purifier: bool = False
     language: LanguageType = "en"
+    user_id: str | None = None
 
     @model_validator(mode="after")
     def validate_location_input(self) -> "PlanRequest":
