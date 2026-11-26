@@ -20,7 +20,7 @@ flowchart LR
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/healthz` | Fast readiness check reporting storage and key configuration booleans |
+| `GET` | `/health` | Fast readiness check reporting storage and key configuration booleans |
 | `GET` | `/api/v1/health` | Service version, environment, and UTC timestamp |
 | `GET` | `/api/v1/conditions` | Live/fallback CPCB NAQI, WHO multiple, weather, 24h forecast, and safety flags |
 | `POST` | `/api/v1/plan` | Grounded daily safety routine tailored to profile, heating, and 7-day memory |
