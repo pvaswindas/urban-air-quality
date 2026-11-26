@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from app.core.config import REPO_ROOT, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.middleware import register_middlewares
-from app.routers import account, conditions, health, location, memory, plan
+from app.routers import account, conditions, health, location, memory, plan, verdict
 from app.schemas.health import HealthzResponse
 
 logging.basicConfig(
@@ -99,6 +99,7 @@ def create_app(frontend_dist_dir: Path | None = None) -> FastAPI:
     application.include_router(memory.router, prefix="/api/v1")
     application.include_router(account.router, prefix="/api/v1")
     application.include_router(location.router, prefix="/api/v1")
+    application.include_router(verdict.router, prefix="/api/v1")
 
     dist_dir = (
         frontend_dist_dir

@@ -39,6 +39,7 @@ def _resolve_rate_limit_bucket(
         return "plan", settings.rate_limit_plan_per_min
     if (
         path == "/api/v1/conditions"
+        or path == "/api/v1/verdict"
         or path.startswith("/api/v1/memory")
         or path.startswith("/api/v1/account")
         or path.startswith("/api/v1/locations")
