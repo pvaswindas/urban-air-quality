@@ -37,7 +37,11 @@ def _resolve_rate_limit_bucket(
     """Map an API path to its rate-limit bucket and per-minute threshold."""
     if path == "/api/v1/plan":
         return "plan", settings.rate_limit_plan_per_min
-    if path == "/api/v1/conditions" or path.startswith("/api/v1/memory"):
+    if (
+        path == "/api/v1/conditions"
+        or path.startswith("/api/v1/memory")
+        or path.startswith("/api/v1/account")
+    ):
         return "default", settings.rate_limit_default_per_min
     return None
 

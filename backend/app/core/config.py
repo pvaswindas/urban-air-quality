@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     rate_limit_plan_per_min: int = 15
     rate_limit_default_per_min: int = 60
+    firebase_web_api_key: str = ""
+    firebase_auth_domain: str = ""
+    firebase_project_id: str = ""
+    firebase_app_id: str = ""
 
 
 @lru_cache
