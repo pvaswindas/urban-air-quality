@@ -4,8 +4,10 @@ import { ExposureMemoryCard } from './components/ExposureMemoryCard';
 import { ForecastStrip } from './components/ForecastStrip';
 import { MobileNav, type MobileTabKey } from './components/MobileNav';
 import { OnboardingModal } from './components/OnboardingModal';
+import { PlaceTimelineCard } from './components/PlaceTimelineCard';
 import { PlacesModal } from './components/PlacesModal';
 import { ProfileDrawer } from './components/ProfileDrawer';
+import { QuickVerdictCard } from './components/QuickVerdictCard';
 import { RoutinePanel } from './components/RoutinePanel';
 import {
   ColdCoBanner,
@@ -17,6 +19,7 @@ import { TopBar } from './components/TopBar';
 import {
   fetchAccountMe,
   fetchMemory,
+  fetchPlaceTimeline,
   fetchSavedPlaces,
   generatePlan,
   reverseGeocode,
@@ -38,6 +41,7 @@ import type {
   PlanRequest,
   PlanResponse,
   SavedPlace,
+  TimelineResponse,
   UserSetup,
 } from './types/conditions';
 import type { LocationTarget, UserProfile } from './types/profile';
@@ -116,6 +120,8 @@ export function App(): JSX.Element {
   const [isSetupOpen, setIsSetupOpen] = useState<boolean>(false);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
   const [accountSetup, setAccountSetup] = useState<UserSetup | null>(null);
+  const [timeline, setTimeline] = useState<TimelineResponse | null>(null);
+  const [isTimelineLoading, setIsTimelineLoading] = useState<boolean>(false);
 
   const activeMobileTab: MobileTabKey = isPlacesOpen
     ? 'places'
@@ -232,6 +238,50 @@ export function App(): JSX.Element {
       abortControllerRef.current?.abort();
     };
   }, [authReady, activeTarget, profile, fetchPlanFor]);
+
+  useEffect(() => {
+    if (!authReady || savedPlaces.length === 0) {
+      setTimeline(null);
+      return;
+    }
+    const controller = new AbortController();
+    setIsTimelineLoading(true);
+    const liveOptions =
+      activeTarget.kind === 'live'
+        ? {
+            currentLat: activeTarget.lat,
+            currentLon: activeTarget.lon,
+            currentNaqi: plan?.conditions.naqi.index,
+          }
+        : {};
+    void getAuthHeaders()
+      .then((headers) =>
+        fetchPlaceTimeline(headers, liveOptions, controller.signal),
+      )
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setTimeline(res);
+        }
+      })
+      .catch(() => {
+        // Timeline degrades gracefully if unavailable.
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsTimelineLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    authReady,
+    savedPlaces,
+    activeTarget,
+    plan?.conditions.naqi.index,
+    getAuthHeaders,
+  ]);
 
   const handleExploreCity = (city: string): void => {
     setActiveTarget({ kind: 'explore', city, label: city });
@@ -388,6 +438,18 @@ export function App(): JSX.Element {
       )}
 
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 pt-6 pb-24 sm:px-6 md:pb-12">
+        {activeTarget.kind === 'live' &&
+          timeline?.travel_alert?.away_from_home === true && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-100">
+              <span>{timeline.travel_alert.summary}</span>
+              <span className="tabular-nums font-semibold text-amber-200">
+                Here: NAQI {timeline.travel_alert.current_naqi} ·{' '}
+                {timeline.travel_alert.home_label}: NAQI{' '}
+                {timeline.travel_alert.home_naqi}
+              </span>
+            </div>
+          )}
+
         {activeTarget.kind === 'explore' && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal-400/20 bg-teal-500/10 px-4 py-2.5 text-xs text-teal-100">
             <span>
@@ -511,6 +573,49 @@ export function App(): JSX.Element {
                 <ColdCoBanner
                   safety={conditions.safety}
                   weather={conditions.weather}
+                />
+
+                <QuickVerdictCard
+                  locationKey={
+                    activeTarget.kind === 'live'
+                      ? `live:${activeTarget.lat},${activeTarget.lon}`
+                      : activeTarget.kind === 'saved_place'
+                        ? `place:${activeTarget.place.id}`
+                        : `explore:${activeTarget.city}`
+                  }
+                  city={
+                    activeTarget.kind === 'explore'
+                      ? activeTarget.city
+                      : undefined
+                  }
+                  lat={
+                    activeTarget.kind === 'live'
+                      ? activeTarget.lat
+                      : activeTarget.kind === 'saved_place'
+                        ? activeTarget.place.lat
+                        : activeTarget.lat ?? conditions.location.lat
+                  }
+                  lon={
+                    activeTarget.kind === 'live'
+                      ? activeTarget.lon
+                      : activeTarget.kind === 'saved_place'
+                        ? activeTarget.place.lon
+                        : activeTarget.lon ?? conditions.location.lon
+                  }
+                  getAuthHeaders={getAuthHeaders}
+                />
+
+                <PlaceTimelineCard
+                  savedPlaces={savedPlaces}
+                  timeline={timeline}
+                  isLoading={isTimelineLoading}
+                  activePlaceId={
+                    activeTarget.kind === 'saved_place'
+                      ? activeTarget.place.id
+                      : null
+                  }
+                  onOpenPlacesModal={() => setIsPlacesOpen(true)}
+                  onSelectPlace={handleSelectSavedPlace}
                 />
 
                 <HouseholdShield memberAlerts={plan.member_alerts ?? []} />
