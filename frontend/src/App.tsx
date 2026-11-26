@@ -12,9 +12,9 @@ import {
   generatePlan,
   syncProfileToMemory,
 } from './lib/api';
+import { useAuth } from './lib/auth';
 import {
   getDefaultProfile,
-  getOrCreateUserId,
   loadSavedProfile,
   resetProfile,
   saveProfile,
@@ -60,7 +60,8 @@ function getNaqiBadgeClass(category: string): string {
  * `POST /api/v1/plan` flow and persistent localStorage user preferences.
  */
 export function App(): JSX.Element {
-  const [userId] = useState<string>(() => getOrCreateUserId());
+  const { activeUserId, authReady } = useAuth();
+  const userId = activeUserId;
   const initialSaved = loadSavedProfile();
   const [profile, setProfile] = useState<UserProfile>(
     () => initialSaved ?? getDefaultProfile(),
@@ -128,6 +129,9 @@ export function App(): JSX.Element {
   );
 
   useEffect(() => {
+    if (!authReady) {
+      return;
+    }
     const controller = new AbortController();
     void fetchMemory(userId, controller.signal)
       .then((res) => {
@@ -141,14 +145,17 @@ export function App(): JSX.Element {
     return () => {
       controller.abort();
     };
-  }, [userId]);
+  }, [authReady, userId]);
 
   useEffect(() => {
+    if (!authReady) {
+      return;
+    }
     void fetchPlanFor(activeTarget, profile);
     return () => {
       abortControllerRef.current?.abort();
     };
-  }, [activeTarget, profile, fetchPlanFor]);
+  }, [authReady, activeTarget, profile, fetchPlanFor]);
 
   const handleSelectCity = (city: string): void => {
     setActiveTarget({ kind: 'city', city });

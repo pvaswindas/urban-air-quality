@@ -1,4 +1,6 @@
 import type {
+  AccountResponse,
+  AuthConfigResponse,
   CheckInRequest,
   ConditionsResponse,
   MemoryResponse,
@@ -43,9 +45,6 @@ async function extractErrorMessage(
 
 /**
  * Fetches the current backend service health status from `/api/v1/health`.
- *
- * @param signal Optional AbortSignal to cancel the in-flight request.
- * @returns The parsed HealthStatus response from the API.
  */
 export async function fetchHealthStatus(
   signal?: AbortSignal,
@@ -68,10 +67,6 @@ export async function fetchHealthStatus(
 
 /**
  * Fetches live or fallback air quality, weather, and safety conditions for a city.
- *
- * @param city City name to query.
- * @param signal Optional AbortSignal to cancel the in-flight request.
- * @returns The ConditionsResponse payload.
  */
 export async function fetchConditions(
   city: string,
@@ -96,10 +91,6 @@ export async function fetchConditions(
 
 /**
  * Generates a Gemini-grounded or deterministic-fallback daily safety plan.
- *
- * @param payload User city, persona, indoor heating, and language preferences.
- * @param signal Optional AbortSignal to cancel the in-flight request.
- * @returns The PlanResponse payload.
  */
 export async function generatePlan(
   payload: PlanRequest,
@@ -204,4 +195,53 @@ export async function logDailyCheckIn(
 
   const data: unknown = await response.json();
   return data as MemoryResponse;
+}
+
+/**
+ * Fetches public Firebase Web SDK configuration from `/api/v1/auth/config`.
+ */
+export async function fetchAuthConfig(
+  signal?: AbortSignal,
+): Promise<AuthConfigResponse> {
+  const response = await fetch('/api/v1/auth/config', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not load auth configuration'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as AuthConfigResponse;
+}
+
+/**
+ * Migrates guest setup and 7-day check-ins into the signed-in Google account.
+ */
+export async function migrateGuestToAccount(
+  idToken: string,
+  guestId: string,
+): Promise<AccountResponse> {
+  const response = await fetch('/api/v1/account/migrate-guest', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ guest_id: guestId }),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not migrate guest data'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as AccountResponse;
 }

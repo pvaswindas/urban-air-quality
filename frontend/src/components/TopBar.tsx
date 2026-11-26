@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from 'react';
+import { useAuth } from '../lib/auth';
 import { LANGUAGE_LABELS, PERSONA_LABELS } from '../lib/profile';
 import type { LanguageType } from '../types/conditions';
 import type { LocationTarget, UserProfile } from '../types/profile';
@@ -28,8 +29,17 @@ export function TopBar({
   onChangeLanguage,
   onOpenProfile,
 }: TopBarProps): JSX.Element {
+  const {
+    isAuthEnabled,
+    isAuthenticated,
+    userDisplayName,
+    userPhotoUrl,
+    signInWithGoogle,
+    signOutUser,
+  } = useAuth();
   const [searchInput, setSearchInput] = useState<string>('');
   const [geoError, setGeoError] = useState<string>('');
+  const [showAccountMenu, setShowAccountMenu] = useState<boolean>(false);
 
   const handleSearchSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -116,6 +126,55 @@ export function TopBar({
                 {PERSONA_LABELS[profile.persona].split(' ')[0]}
               </span>
             </button>
+
+            {isAuthEnabled && !isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+              >
+                Sign in with Google
+              </button>
+            )}
+
+            {isAuthEnabled && isAuthenticated && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowAccountMenu((prev) => !prev)}
+                  className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+                >
+                  {userPhotoUrl !== null ? (
+                    <img
+                      src={userPhotoUrl}
+                      alt=""
+                      className="h-5 w-5 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-teal-400 text-[10px] font-bold text-slate-950">
+                      {(userDisplayName ?? 'U').charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="hidden max-w-[90px] truncate sm:inline">
+                    {userDisplayName ?? 'Account'}
+                  </span>
+                </button>
+                {showAccountMenu && (
+                  <div className="absolute right-0 mt-1.5 w-40 rounded-xl border border-white/15 bg-slate-900 p-1.5 shadow-xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAccountMenu(false);
+                        void signOutUser();
+                      }}
+                      className="w-full rounded-lg px-3 py-1.5 text-left text-xs font-medium text-rose-300 hover:bg-white/10"
+                    >
+                      Sign out
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

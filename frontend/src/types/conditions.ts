@@ -201,3 +201,20 @@ export interface MemoryResponse {
   profile: SyncedProfile | null;
   summary: SevenDaySummary;
 }
+
+/** Public Firebase Web SDK configuration from GET /api/v1/auth/config. */
+export interface AuthConfigResponse {
+  enabled: boolean;
+  api_key: string;
+  auth_domain: string;
+  project_id: string;
+  app_id: string;
+}
+
+/** Account response from /api/v1/account/me and /migrate-guest. */
+export interface AccountResponse {
+  user_id: string;
+  is_authenticated: boolean;
+  setup: Record<string, unknown> | null;
+  summary: SevenDaySummary;
+}
