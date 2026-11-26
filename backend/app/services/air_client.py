@@ -1,0 +1,282 @@
+"""OpenAQ v3 and Open-Meteo air quality client with 15-minute TTL caching."""
+
+import logging
+from dataclasses import dataclass
+
+import httpx
+from cachetools import TTLCache
+
+from app.schemas.conditions import HourlyPm25Point, PollutantReadings
+
+logger = logging.getLogger(__name__)
+
+OPENAQ_LOCATIONS_URL = "https://api.openaq.org/v3/locations"
+OPEN_METEO_AQ_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
+HTTP_TIMEOUT_SECONDS = 10.0
+
+_air_cache: TTLCache[str, "AirQualityBundle"] = TTLCache(maxsize=128, ttl=900)
+
+
+class ExternalAirQualityError(Exception):
+    """Raised when both OpenAQ and Open-Meteo air quality lookups fail."""
+
+
+@dataclass(frozen=True)
+class AirQualityBundle:
+    """Current pollutant readings, 24-hour PM2.5 forecast, and provenance.
+
+    Attributes:
+        pollutants: Current pollutant concentrations in CPCB-compatible units.
+        hourly_pm25: 24-hour hourly PM2.5 forecast points.
+        is_fallback: True if Open-Meteo AQ was used for current readings.
+        data_sources: Provenance labels describing data origins.
+    """
+
+    pollutants: PollutantReadings
+    hourly_pm25: list[HourlyPm25Point]
+    is_fallback: bool
+    data_sources: list[str]
+
+
+def clear_air_cache() -> None:
+    """Clear the in-memory air quality TTL cache."""
+    _air_cache.clear()
+
+
+def _parse_openaq_pollutants(
+    sensors: list[dict[str, object]],
+    latest_results: list[dict[str, object]],
+) -> PollutantReadings | None:
+    """Map OpenAQ v3 sensor metadata and latest values into PollutantReadings.
+
+    Args:
+        sensors: Sensor definitions from `/v3/locations`.
+        latest_results: Latest measurement records from `/v3/locations/{id}/latest`.
+
+    Returns:
+        Populated PollutantReadings, or None if no supported pollutants exist.
+    """
+    sensor_map: dict[int, tuple[str, str]] = {}
+    for sensor in sensors:
+        raw_id = sensor.get("id")
+        param = sensor.get("parameter")
+        if isinstance(raw_id, int) and isinstance(param, dict):
+            name = str(param.get("name", "")).lower()
+            units = str(param.get("units", "")).lower()
+            sensor_map[raw_id] = (name, units)
+
+    values: dict[str, float] = {}
+    for item in latest_results:
+        sensor_id = item.get("sensorsId") or item.get("sensorId")
+        raw_val = item.get("value")
+        if not isinstance(sensor_id, int) or not isinstance(raw_val, (int, float)):
+            continue
+        if sensor_id not in sensor_map:
+            continue
+        param_name, units = sensor_map[sensor_id]
+        val = float(raw_val)
+        if val < 0:
+            continue
+        if param_name == "pm25":
+            values["pm2_5"] = round(val, 2)
+        elif param_name == "pm10":
+            values["pm10"] = round(val, 2)
+        elif param_name == "no2":
+            values["no2"] = round(val, 2)
+        elif param_name == "so2":
+            values["so2"] = round(val, 2)
+        elif param_name == "o3":
+            values["o3"] = round(val, 2)
+        elif param_name == "co":
+            co_mg = val / 1000.0 if ("ug" in units or "µg" in units) else val
+            values["co_mg_m3"] = round(co_mg, 3)
+
+    if not values:
+        return None
+    return PollutantReadings(**values)
+
+
+async def _fetch_openaq_current(
+    lat: float,
+    lon: float,
+    api_key: str,
+) -> PollutantReadings | None:
+    """Query OpenAQ v3 for the nearest active station within 25 km.
+
+    Args:
+        lat: Latitude in decimal degrees.
+        lon: Longitude in decimal degrees.
+        api_key: OpenAQ v3 API key.
+
+    Returns:
+        PollutantReadings if a valid station reading was found, otherwise None.
+    """
+    if not api_key.strip():
+        return None
+
+    headers = {"X-API-Key": api_key.strip()}
+    params: dict[str, str | int] = {
+        "coordinates": f"{lat},{lon}",
+        "radius": 25000,
+        "limit": 5,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
+            loc_resp = await client.get(
+                OPENAQ_LOCATIONS_URL,
+                headers=headers,
+                params=params,
+            )
+            loc_resp.raise_for_status()
+            loc_payload = loc_resp.json()
+
+            results = loc_payload.get("results")
+            if not isinstance(results, list) or not results:
+                return None
+
+            for station in results:
+                station_id = station.get("id")
+                sensors = station.get("sensors")
+                if not isinstance(station_id, int) or not isinstance(sensors, list):
+                    continue
+
+                latest_url = f"{OPENAQ_LOCATIONS_URL}/{station_id}/latest"
+                latest_resp = await client.get(latest_url, headers=headers)
+                latest_resp.raise_for_status()
+                latest_payload = latest_resp.json()
+                latest_results = latest_payload.get("results")
+                if not isinstance(latest_results, list) or not latest_results:
+                    continue
+
+                parsed = _parse_openaq_pollutants(sensors, latest_results)
+                if parsed is not None:
+                    return parsed
+    except httpx.HTTPError as exc:
+        logger.warning(
+            "OpenAQ v3 lookup failed for %.2f,%.2f (%s); falling back to Open-Meteo.",
+            lat,
+            lon,
+            exc,
+        )
+    return None
+
+
+async def _fetch_open_meteo_aq(
+    lat: float,
+    lon: float,
+) -> tuple[PollutantReadings, list[HourlyPm25Point]]:
+    """Fetch current and 24-hour hourly air quality from Open-Meteo.
+
+    Args:
+        lat: Latitude in decimal degrees.
+        lon: Longitude in decimal degrees.
+
+    Returns:
+        Tuple of current PollutantReadings and 24-hour HourlyPm25Point list.
+
+    Raises:
+        ExternalAirQualityError: If Open-Meteo Air Quality fails.
+    """
+    params: dict[str, str | float | int] = {
+        "latitude": lat,
+        "longitude": lon,
+        "current": (
+            "pm2_5,pm10,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide,ozone"
+        ),
+        "hourly": "pm2_5",
+        "forecast_hours": 24,
+        "timezone": "auto",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
+            response = await client.get(OPEN_METEO_AQ_URL, params=params)
+            response.raise_for_status()
+            payload = response.json()
+    except httpx.HTTPError as exc:
+        logger.error("Open-Meteo AQ request failed for %.2f,%.2f: %s", lat, lon, exc)
+        raise ExternalAirQualityError(
+            "Unable to fetch air quality data from Open-Meteo."
+        ) from exc
+
+    current = payload.get("current", {})
+    co_ug = current.get("carbon_monoxide")
+    co_mg = round(float(co_ug) / 1000.0, 3) if co_ug is not None else None
+
+    pollutants = PollutantReadings(
+        pm2_5=round(float(current["pm2_5"]), 2)
+        if current.get("pm2_5") is not None
+        else None,
+        pm10=round(float(current["pm10"]), 2)
+        if current.get("pm10") is not None
+        else None,
+        no2=round(float(current["nitrogen_dioxide"]), 2)
+        if current.get("nitrogen_dioxide") is not None
+        else None,
+        so2=round(float(current["sulphur_dioxide"]), 2)
+        if current.get("sulphur_dioxide") is not None
+        else None,
+        co_mg_m3=co_mg,
+        o3=round(float(current["ozone"]), 2)
+        if current.get("ozone") is not None
+        else None,
+    )
+
+    hourly = payload.get("hourly", {})
+    times = hourly.get("time", [])
+    pm25_series = hourly.get("pm2_5", [])
+    hourly_points: list[HourlyPm25Point] = []
+    for time_str, pm_val in zip(times, pm25_series, strict=False):
+        if pm_val is not None:
+            hourly_points.append(
+                HourlyPm25Point(time=str(time_str), pm2_5=round(float(pm_val), 2))
+            )
+
+    return pollutants, hourly_points
+
+
+async def fetch_air_quality(
+    lat: float,
+    lon: float,
+    openaq_api_key: str,
+) -> AirQualityBundle:
+    """Fetch air quality data using OpenAQ v3 with Open-Meteo fallback and caching.
+
+    Args:
+        lat: Latitude in decimal degrees.
+        lon: Longitude in decimal degrees.
+        openaq_api_key: OpenAQ v3 API key (empty string triggers fallback).
+
+    Returns:
+        AirQualityBundle with current readings, 24h forecast, and provenance.
+
+    Raises:
+        ExternalAirQualityError: If Open-Meteo Air Quality also fails.
+    """
+    cache_key = f"{lat:.2f},{lon:.2f}"
+    cached = _air_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    openaq_readings = await _fetch_openaq_current(lat, lon, openaq_api_key)
+    meteo_readings, hourly_pm25 = await _fetch_open_meteo_aq(lat, lon)
+
+    if openaq_readings is not None:
+        bundle = AirQualityBundle(
+            pollutants=openaq_readings,
+            hourly_pm25=hourly_pm25,
+            is_fallback=False,
+            data_sources=[
+                "openaq_v3 (live_data)",
+                "open_meteo_air_quality (modelled_estimate)",
+            ],
+        )
+    else:
+        bundle = AirQualityBundle(
+            pollutants=meteo_readings,
+            hourly_pm25=hourly_pm25,
+            is_fallback=True,
+            data_sources=["open_meteo_air_quality (modelled_estimate)"],
+        )
+
+    _air_cache[cache_key] = bundle
+    return bundle
