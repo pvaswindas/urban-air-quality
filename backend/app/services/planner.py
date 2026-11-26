@@ -1,0 +1,400 @@
+"""Gemini-grounded daily routine planner with model and deterministic fallbacks."""
+
+import asyncio
+import json
+import logging
+
+from google import genai
+from google.genai import types
+
+from app.schemas.conditions import ConditionsResponse
+from app.schemas.plan import (
+    GeminiPlanDraft,
+    PlanRequest,
+    PlanResponse,
+    RiskLevelType,
+    RoutineBlock,
+)
+
+logger = logging.getLogger(__name__)
+
+GEMINI_TIMEOUT_SECONDS = 15.0
+DETERMINISTIC_FALLBACK_MODEL = "deterministic-fallback"
+
+MEDICAL_DISCLAIMER = (
+    "Not medical advice. VayuSaathi provides environmental and general safety "
+    "guidance only. Consult a qualified doctor for active breathing symptoms, "
+    "pregnancy, young children, or chronic lung or heart conditions."
+)
+
+_COMBUSTION_HEATING = {"angithi_charcoal", "wood_stove", "gas_geyser"}
+
+_SYSTEM_INSTRUCTION = (
+    "You are VayuSaathi, an India-first urban air quality and winter health "
+    "assistant. Generate a practical, empathetic, evidence-backed daily safety "
+    "routine strictly grounded in the provided JSON environmental conditions and "
+    "user profile.\n"
+    "NON-NEGOTIABLE SAFETY RULES:\n"
+    "1. NEVER contradict the deterministic `safety` flags.\n"
+    "2. If `mask_tier` is `n95_mandatory` or `n95_recommended`, NEVER recommend "
+    "cloth or surgical masks or unmasked outdoor exercise.\n"
+    "3. If `co_heating_warning` is true OR `indoor_heating` is "
+    "`angithi_charcoal`, `wood_stove`, or `gas_geyser`, explicitly warn against "
+    "sleeping with unvented combustion, debunk the 'bucket of water absorbs CO' "
+    "myth, note that finger pulse oximeters do not detect CO, and include "
+    "Indian emergency numbers 112, 108, and AIIMS 1800-116-117.\n"
+    "4. Recommend forced-air kitchen exhaust during cooking and ozone-free HEPA "
+    "or DIY Corsi-Rosenthal filtration when PM2.5 > 90 ug/m3. Never recommend "
+    "houseplants for PM2.5 removal.\n"
+    "5. Write user-facing text in the requested `language` (`en`, `hi` in "
+    "Devanagari, or `hinglish`), while keeping JSON keys and `risk_level` enum "
+    "values strictly in English."
+)
+
+
+def _naqi_to_risk_level(naqi_index: int) -> RiskLevelType:
+    """Map CPCB NAQI score to a RoutineBlock risk level.
+
+    Args:
+        naqi_index: Overall NAQI value (0-500).
+
+    Returns:
+        Risk level literal.
+    """
+    if naqi_index <= 100:
+        return "low"
+    if naqi_index <= 200:
+        return "moderate"
+    if naqi_index <= 300:
+        return "high"
+    return "severe"
+
+
+def _build_prompt(request: PlanRequest, conditions: ConditionsResponse) -> str:
+    """Construct the grounded user prompt for Gemini.
+
+    Args:
+        request: User profile and preferences.
+        conditions: Live or fallback environmental conditions.
+
+    Returns:
+        Formatted prompt string embedding the conditions JSON.
+    """
+    profile_payload = {
+        "persona": request.persona,
+        "activities": request.activities,
+        "indoor_heating": request.indoor_heating,
+        "has_air_purifier": request.has_air_purifier,
+        "language": request.language,
+    }
+    return (
+        "Generate a daily safety routine grounded in this data:\n\n"
+        f"USER_PROFILE:\n{json.dumps(profile_payload, indent=2)}\n\n"
+        f"CONDITIONS_JSON:\n{conditions.model_dump_json(indent=2)}\n"
+    )
+
+
+def _apply_safety_guardrails(
+    draft: GeminiPlanDraft,
+    request: PlanRequest,
+    conditions: ConditionsResponse,
+) -> GeminiPlanDraft:
+    """Enforce deterministic safety invariants on AI-generated output.
+
+    Args:
+        draft: Parsed structured output from Gemini.
+        request: Original user request.
+        conditions: Grounding environmental conditions.
+
+    Returns:
+        Guardrail-verified GeminiPlanDraft.
+    """
+    safety = conditions.safety
+    routine_blocks = list(draft.routine_blocks)
+    if safety.mask_tier == "n95_mandatory":
+        routine_blocks = [
+            block.model_copy(update={"mask_required": True})
+            if "indoor" not in block.activity.lower()
+            else block
+            for block in routine_blocks
+        ]
+
+    indoor_actions = list(draft.indoor_actions)
+    myth_busters = list(draft.myth_busters)
+    emergency_triggers = list(draft.emergency_triggers)
+
+    has_co_risk = (
+        safety.co_heating_warning or request.indoor_heating in _COMBUSTION_HEATING
+    )
+    if has_co_risk:
+        co_warning = (
+            "CO safety: Never sleep in a closed room with a lit angithi, "
+            "sigri, wood stove, or unvented gas geyser; maintain cross-ventilation."
+        )
+        has_co_note = any(
+            "co " in item.lower() or "angithi" in item.lower()
+            for item in indoor_actions
+        )
+        if not has_co_note:
+            indoor_actions.insert(0, co_warning)
+
+        if not any("112" in item for item in emergency_triggers):
+            emergency_triggers.append(
+                "Call 112 (Emergency), 108 (Ambulance), or 1800-116-117 "
+                "(AIIMS Poisons Centre) immediately for dizziness, confusion, "
+                "chest pain, or severe breathlessness."
+            )
+
+    if not any("houseplant" in m.lower() for m in myth_busters):
+        myth_busters.append(
+            "Houseplants do not meaningfully lower indoor PM2.5; rely on "
+            "source control, kitchen exhaust, or HEPA filtration."
+        )
+
+    return GeminiPlanDraft(
+        summary=draft.summary,
+        routine_blocks=routine_blocks,
+        indoor_actions=indoor_actions,
+        myth_busters=myth_busters,
+        emergency_triggers=emergency_triggers,
+    )
+
+
+def build_deterministic_fallback_plan(
+    request: PlanRequest,
+    conditions: ConditionsResponse,
+) -> PlanResponse:
+    """Build a complete, safety-compliant PlanResponse without Gemini.
+
+    Args:
+        request: User profile and preferences.
+        conditions: Live or fallback environmental conditions.
+
+    Returns:
+        PlanResponse marked with model_used='deterministic-fallback'.
+    """
+    naqi = conditions.naqi
+    weather = conditions.weather
+    safety = conditions.safety
+    risk_level = _naqi_to_risk_level(naqi.index)
+    mask_needed = safety.mask_tier in {"n95_recommended", "n95_mandatory"}
+
+    best_win = conditions.hourly_window.best_outdoor_window
+    worst_win = conditions.hourly_window.worst_smog_window
+
+    best_label = (
+        f"{best_win.start_time} - {best_win.end_time}"
+        if best_win is not None
+        else "14:00 - 16:00"
+    )
+    worst_label = (
+        f"{worst_win.start_time} - {worst_win.end_time}"
+        if worst_win is not None
+        else "07:00 - 09:00"
+    )
+
+    activities_label = (
+        ", ".join(request.activities) if request.activities else "Commute & errands"
+    )
+
+    routine_blocks: list[RoutineBlock] = [
+        RoutineBlock(
+            time_label=worst_label,
+            activity="Peak smog / morning hours",
+            risk_level="severe" if naqi.index > 300 else risk_level,
+            action=(
+                "Avoid strenuous outdoor activity; wear a well-fitted N95/FFP2 "
+                "mask if stepping out."
+                if mask_needed
+                else "Keep morning outdoor errands brief and monitor symptoms."
+            ),
+            mask_required=mask_needed,
+        ),
+        RoutineBlock(
+            time_label=best_label,
+            activity=activities_label,
+            risk_level=risk_level,
+            action=(
+                f"Lowest-PM2.5 outdoor window (~{best_win.avg_pm25} ug/m3). "
+                if best_win is not None
+                else "Prefer midday hours for essential outdoor tasks. "
+            )
+            + (
+                "Wear a fitted N95 mask."
+                if mask_needed
+                else "Safe for light outdoor activity."
+            ),
+            mask_required=mask_needed,
+        ),
+        RoutineBlock(
+            time_label="Evening & overnight",
+            activity=f"Indoor rest ({request.persona})",
+            risk_level="high" if safety.co_heating_warning else risk_level,
+            action=(
+                "Keep windows sealed and run HEPA filtration."
+                if safety.ventilation_window == "keep_sealed_use_hepa"
+                else safety.ventilation_guidance
+            ),
+            mask_required=False,
+        ),
+    ]
+
+    indoor_actions: list[str] = [
+        safety.ventilation_guidance,
+        "Run forced-air kitchen exhaust while frying or cooking to cut indoor PM2.5.",
+    ]
+    if request.has_air_purifier:
+        indoor_actions.append(
+            "Keep your HEPA air purifier running in bedrooms with doors closed."
+        )
+    else:
+        indoor_actions.append(
+            "Consider a DIY Corsi-Rosenthal box fan filter if indoor haze persists."
+        )
+
+    has_co_risk = (
+        safety.co_heating_warning or request.indoor_heating in _COMBUSTION_HEATING
+    )
+    if has_co_risk:
+        indoor_actions.extend(safety.co_safety_notes)
+        if not safety.co_safety_notes:
+            indoor_actions.append(
+                "Never sleep with a lit angithi, wood stove, or unvented gas "
+                "geyser in a closed room due to fatal carbon monoxide risk."
+            )
+
+    emergency_triggers = [
+        "Seek urgent care for wheezing, chest tightness, dizziness, or confusion.",
+        *(
+            safety.emergency_numbers
+            if safety.emergency_numbers
+            else [
+                "112 (National Emergency)",
+                "108 (Ambulance)",
+                "1800-116-117 (AIIMS National Poisons Information Centre)",
+            ]
+        ),
+    ]
+
+    who_text = (
+        f" ({naqi.who_pm25_multiple}x WHO 24h guideline)"
+        if naqi.who_pm25_multiple is not None
+        else ""
+    )
+    summary = (
+        f"{conditions.location.name} is currently at NAQI {naqi.index} "
+        f"({naqi.category}){who_text} with {weather.temp_c}°C "
+        f"(feels like {weather.feels_like_c}°C). "
+        f"Tailored for {request.persona} profile using deterministic safety rules."
+    )
+
+    return PlanResponse(
+        conditions=conditions,
+        summary=summary,
+        routine_blocks=routine_blocks,
+        indoor_actions=indoor_actions,
+        myth_busters=list(safety.myth_flags),
+        emergency_triggers=emergency_triggers,
+        model_used=DETERMINISTIC_FALLBACK_MODEL,
+        is_ai_fallback=True,
+        disclaimer=MEDICAL_DISCLAIMER,
+    )
+
+
+def _build_candidate_models(
+    primary_model: str,
+    fallback_model: str,
+) -> list[str]:
+    """Build an ordered, deduplicated list of non-empty Gemini model IDs.
+
+    Args:
+        primary_model: Primary Gemini model identifier from config.
+        fallback_model: Fallback Gemini model identifier from config.
+
+    Returns:
+        Ordered list of unique, non-empty model identifiers.
+    """
+    candidates: list[str] = []
+    for model in (primary_model, fallback_model):
+        cleaned = model.strip()
+        if cleaned and cleaned not in candidates:
+            candidates.append(cleaned)
+    return candidates
+
+
+async def generate_daily_plan(
+    *,
+    request: PlanRequest,
+    conditions: ConditionsResponse,
+    gemini_api_key: str,
+    primary_model: str = "",
+    fallback_model: str = "",
+) -> PlanResponse:
+    """Generate a Gemini-grounded daily plan with model and rule fallbacks.
+
+    Args:
+        request: User profile and preferences.
+        conditions: Grounding environmental conditions.
+        gemini_api_key: Google AI Studio API key.
+        primary_model: Primary Gemini model identifier from environment config.
+        fallback_model: Secondary Gemini model identifier from environment config.
+
+    Returns:
+        Grounded PlanResponse from the first succeeding Gemini model or
+        deterministic fallback.
+    """
+    candidate_models = _build_candidate_models(primary_model, fallback_model)
+    if not gemini_api_key.strip() or not candidate_models:
+        logger.info(
+            "GEMINI_API_KEY or Gemini models not configured; "
+            "using deterministic fallback planner."
+        )
+        return build_deterministic_fallback_plan(request, conditions)
+
+    prompt = _build_prompt(request, conditions)
+    client = genai.Client(api_key=gemini_api_key.strip())
+    config = types.GenerateContentConfig(
+        system_instruction=_SYSTEM_INSTRUCTION,
+        response_mime_type="application/json",
+        response_schema=GeminiPlanDraft,
+        temperature=0.2,
+    )
+
+    for model_name in candidate_models:
+        try:
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=config,
+                ),
+                timeout=GEMINI_TIMEOUT_SECONDS,
+            )
+            raw_text = response.text
+            if not raw_text:
+                raise ValueError("Gemini returned an empty response body.")
+
+            draft = GeminiPlanDraft.model_validate_json(raw_text)
+            guarded = _apply_safety_guardrails(draft, request, conditions)
+            return PlanResponse(
+                conditions=conditions,
+                summary=guarded.summary,
+                routine_blocks=guarded.routine_blocks,
+                indoor_actions=guarded.indoor_actions,
+                myth_busters=guarded.myth_busters,
+                emergency_triggers=guarded.emergency_triggers,
+                model_used=model_name,
+                is_ai_fallback=False,
+                disclaimer=MEDICAL_DISCLAIMER,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Gemini model '%s' failed (%s); trying next candidate.",
+                model_name,
+                exc,
+            )
+
+    logger.warning(
+        "All configured Gemini models failed; returning deterministic fallback plan."
+    )
+    return build_deterministic_fallback_plan(request, conditions)
