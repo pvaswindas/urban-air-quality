@@ -10,6 +10,7 @@ import { ExposureMemoryCard } from '../components/ExposureMemoryCard';
 import { fetchAccountMe, saveAccountSetup } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { LANGUAGE_LABELS } from '../lib/profile';
+import { format12HourTime } from '../lib/time';
 import type {
   AccountResponse,
   AgeGroupType,
@@ -23,9 +24,12 @@ import type {
   LanguageType,
   LifestyleActivity,
   LivingSetupType,
+  MemberCommuteType,
+  MemberRoutine,
   MemoryResponse,
   PersonalGearType,
   RelationshipType,
+  RoutineDayType,
   SavedPlace,
   UserSetup,
   WorkModeType,
@@ -191,6 +195,19 @@ export function HouseholdView({
     HealthConditionType[]
   >(['none']);
   const [memberRole, setMemberRole] = useState<DailyRoleType>('school_student');
+  const [memberCommute, setMemberCommute] =
+    useState<MemberCommuteType>('none');
+  const [memberOpenTransit, setMemberOpenTransit] = useState<boolean>(false);
+
+  const [routineMemberId, setRoutineMemberId] = useState<string | null>(null);
+  const [routineName, setRoutineName] = useState<string>('');
+  const [routineDayType, setRoutineDayType] =
+    useState<RoutineDayType>('weekday');
+  const [routineTime, setRoutineTime] = useState<string>('16:00');
+  const [routineIntensity, setRoutineIntensity] = useState<
+    'low' | 'moderate' | 'high'
+  >('moderate');
+  const [routineOutdoor, setRoutineOutdoor] = useState<boolean>(true);
 
   const [customGearInput, setCustomGearInput] = useState<string>('');
 
@@ -252,6 +269,9 @@ export function HouseholdView({
       age_group: memberAgeGroup,
       conditions: memberConditions,
       daily_role: memberRole,
+      commute_mode: memberCommute,
+      open_to_public_transit: memberOpenTransit,
+      routines: [],
     };
     setDraft((prev) => ({
       ...prev,
@@ -268,6 +288,79 @@ export function HouseholdView({
     setShowFamilyForm(true);
     setMemberName('');
     setMemberConditions(['none']);
+    setMemberCommute('none');
+    setMemberOpenTransit(false);
+  };
+
+  const handleUpdateMemberCommute = (
+    memberId: string,
+    commuteMode: MemberCommuteType,
+  ): void => {
+    setDraft((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === memberId ? { ...m, commute_mode: commuteMode } : m,
+      ),
+    }));
+  };
+
+  const handleToggleMemberTransit = (memberId: string): void => {
+    setDraft((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === memberId
+          ? { ...m, open_to_public_transit: !m.open_to_public_transit }
+          : m,
+      ),
+    }));
+  };
+
+  const handleAddMemberRoutine = (memberId: string): void => {
+    const trimmed = routineName.trim();
+    if (trimmed === '') {
+      return;
+    }
+    const newRoutine: MemberRoutine = {
+      id: `mr-${Date.now()}`,
+      name: trimmed.slice(0, 60),
+      day_type: routineDayType,
+      preferred_time: routineTime,
+      duration_min: 45,
+      intensity: routineIntensity,
+      outdoor: routineOutdoor,
+    };
+    setDraft((prev) => ({
+      ...prev,
+      members: prev.members.map((m) => {
+        if (m.id !== memberId) {
+          return m;
+        }
+        const existing = m.routines ?? [];
+        if (existing.length >= 6) {
+          return m;
+        }
+        return { ...m, routines: [...existing, newRoutine] };
+      }),
+    }));
+    setRoutineName('');
+    setRoutineMemberId(null);
+  };
+
+  const handleRemoveMemberRoutine = (
+    memberId: string,
+    routineId: string,
+  ): void => {
+    setDraft((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === memberId
+          ? {
+              ...m,
+              routines: (m.routines ?? []).filter((r) => r.id !== routineId),
+            }
+          : m,
+      ),
+    }));
   };
 
   const handleRemoveMember = (id: string): void => {
@@ -528,32 +621,247 @@ export function HouseholdView({
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                     Household members ({draft.members.length}/12)
                   </h3>
-                  <div className="space-y-2">
-                    {draft.members.map((member) => (
-                      <div
-                        key={member.id}
-                        className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-950/60 p-3.5"
-                      >
-                        <div>
-                          <p className="text-sm font-semibold text-white">
-                            {member.name}{' '}
-                            <span className="text-xs font-normal text-slate-400">
-                              ({member.relationship} · {member.age_group})
-                            </span>
-                          </p>
-                          <p className="text-xs text-teal-300">
-                            {member.conditions.join(', ')}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveMember(member.id)}
-                          className="min-h-[36px] rounded-lg border border-rose-500/30 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
+                  <div className="space-y-3">
+                    {draft.members.map((member) => {
+                      const routines = member.routines ?? [];
+                      const isAddingRoutine = routineMemberId === member.id;
+                      return (
+                        <div
+                          key={member.id}
+                          className="space-y-3 rounded-2xl border border-white/10 bg-slate-950/60 p-4"
                         >
-                          Remove
-                        </button>
-                      </div>
-                    ))}
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-semibold text-white">
+                                {member.name}{' '}
+                                <span className="text-xs font-normal text-slate-400">
+                                  ({member.relationship} · {member.age_group})
+                                </span>
+                              </p>
+                              <p className="text-xs text-teal-300">
+                                {member.conditions.join(', ')}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveMember(member.id)}
+                              className="min-h-[36px] rounded-lg border border-rose-500/30 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
+                            >
+                              Remove
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-2.5 border-t border-white/[0.08] pt-3 sm:grid-cols-2">
+                            <div>
+                              <label
+                                htmlFor={`commute-${member.id}`}
+                                className="block text-[11px] font-medium text-slate-400"
+                              >
+                                Commute mode
+                              </label>
+                              <select
+                                id={`commute-${member.id}`}
+                                value={member.commute_mode ?? 'none'}
+                                onChange={(e) =>
+                                  handleUpdateMemberCommute(
+                                    member.id,
+                                    e.target.value as MemberCommuteType,
+                                  )
+                                }
+                                className="mt-1 min-h-[38px] w-full rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                              >
+                                <option value="none">None / minimal</option>
+                                <option value="two_wheeler">Two-wheeler</option>
+                                <option value="car_ac">Car (AC)</option>
+                                <option value="public_transit">
+                                  Public transit
+                                </option>
+                                <option value="school_bus">School bus</option>
+                                <option value="walk_cycle">Walk / cycle</option>
+                              </select>
+                            </div>
+
+                            <label className="flex min-h-[38px] cursor-pointer items-center gap-2 self-end rounded-lg border border-white/10 bg-slate-900/60 px-3 py-1.5 text-xs text-slate-200">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(member.open_to_public_transit)}
+                                onChange={() =>
+                                  handleToggleMemberTransit(member.id)
+                                }
+                                className="h-4 w-4 rounded border-white/20 bg-slate-950 text-teal-400"
+                              />
+                              <span>Open to public transit tips</span>
+                            </label>
+                          </div>
+
+                          {routines.length > 0 && (
+                            <div className="space-y-1.5">
+                              <p className="text-[11px] font-medium text-slate-400">
+                                Member routines ({routines.length}/6)
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {routines.map((rt) => (
+                                  <span
+                                    key={rt.id}
+                                    className="inline-flex items-center gap-2 rounded-full border border-teal-400/25 bg-teal-500/10 px-3 py-1 text-xs text-teal-100"
+                                  >
+                                    <span className="font-semibold">
+                                      {rt.name}
+                                    </span>
+                                    <span className="text-slate-300">
+                                      {rt.day_type} ·{' '}
+                                      {format12HourTime(rt.preferred_time)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      aria-label={`Remove routine ${rt.name}`}
+                                      onClick={() =>
+                                        handleRemoveMemberRoutine(
+                                          member.id,
+                                          rt.id,
+                                        )
+                                      }
+                                      className="text-slate-300 hover:text-rose-300"
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {isAddingRoutine ? (
+                            <div className="space-y-2.5 rounded-xl border border-white/10 bg-slate-900/70 p-3">
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                <div>
+                                  <label
+                                    htmlFor={`routine-name-${member.id}`}
+                                    className="block text-[11px] font-medium text-slate-300"
+                                  >
+                                    Routine name
+                                  </label>
+                                  <input
+                                    id={`routine-name-${member.id}`}
+                                    type="text"
+                                    value={routineName}
+                                    onChange={(e) =>
+                                      setRoutineName(e.target.value)
+                                    }
+                                    placeholder="e.g. After-school play"
+                                    className="mt-1 min-h-[38px] w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor={`routine-day-${member.id}`}
+                                    className="block text-[11px] font-medium text-slate-300"
+                                  >
+                                    Schedule
+                                  </label>
+                                  <select
+                                    id={`routine-day-${member.id}`}
+                                    value={routineDayType}
+                                    onChange={(e) =>
+                                      setRoutineDayType(
+                                        e.target.value as RoutineDayType,
+                                      )
+                                    }
+                                    className="mt-1 min-h-[38px] w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                                  >
+                                    <option value="weekday">Weekday</option>
+                                    <option value="weekend">Weekend</option>
+                                    <option value="daily">Daily</option>
+                                  </select>
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor={`routine-time-${member.id}`}
+                                    className="block text-[11px] font-medium text-slate-300"
+                                  >
+                                    Preferred time
+                                  </label>
+                                  <input
+                                    id={`routine-time-${member.id}`}
+                                    type="time"
+                                    value={routineTime}
+                                    onChange={(e) =>
+                                      setRoutineTime(e.target.value)
+                                    }
+                                    className="mt-1 min-h-[38px] w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor={`routine-intensity-${member.id}`}
+                                    className="block text-[11px] font-medium text-slate-300"
+                                  >
+                                    Intensity
+                                  </label>
+                                  <select
+                                    id={`routine-intensity-${member.id}`}
+                                    value={routineIntensity}
+                                    onChange={(e) =>
+                                      setRoutineIntensity(
+                                        e.target.value as
+                                          | 'low'
+                                          | 'moderate'
+                                          | 'high',
+                                      )
+                                    }
+                                    className="mt-1 min-h-[38px] w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                                  >
+                                    <option value="low">Low</option>
+                                    <option value="moderate">Moderate</option>
+                                    <option value="high">High</option>
+                                  </select>
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label className="flex items-center gap-2 text-xs text-slate-200">
+                                  <input
+                                    type="checkbox"
+                                    checked={routineOutdoor}
+                                    onChange={(e) =>
+                                      setRoutineOutdoor(e.target.checked)
+                                    }
+                                    className="h-4 w-4 rounded border-white/20 bg-slate-950 text-teal-400"
+                                  />
+                                  Outdoor activity
+                                </label>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setRoutineMemberId(null)}
+                                    className="min-h-[34px] rounded-lg border border-white/15 px-3 py-1 text-xs text-slate-300 hover:bg-white/10"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={routineName.trim() === ''}
+                                    onClick={() =>
+                                      handleAddMemberRoutine(member.id)
+                                    }
+                                    className="min-h-[34px] rounded-lg bg-teal-400 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-teal-300 disabled:opacity-40"
+                                  >
+                                    Save routine
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setRoutineMemberId(member.id)}
+                              className="min-h-[36px] rounded-lg border border-white/15 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-teal-200 hover:border-teal-400/40 hover:bg-teal-400/10"
+                            >
+                              + Add routine for {member.name}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -650,6 +958,39 @@ export function HouseholdView({
                         <option value="retired">Retired</option>
                       </select>
                     </div>
+                    <div>
+                      <label
+                        htmlFor="member-commute"
+                        className="block text-xs font-medium text-slate-300"
+                      >
+                        Commute mode
+                      </label>
+                      <select
+                        id="member-commute"
+                        value={memberCommute}
+                        onChange={(e) =>
+                          setMemberCommute(e.target.value as MemberCommuteType)
+                        }
+                        className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
+                      >
+                        <option value="none">None / minimal</option>
+                        <option value="two_wheeler">Two-wheeler</option>
+                        <option value="car_ac">Car (AC)</option>
+                        <option value="public_transit">Public transit</option>
+                        <option value="school_bus">School bus</option>
+                        <option value="walk_cycle">Walk / cycle</option>
+                      </select>
+                    </div>
+                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2 self-end rounded-xl border border-white/10 bg-slate-900/60 px-3 py-2 text-xs text-slate-200">
+                      <input
+                        id="member-open-transit"
+                        type="checkbox"
+                        checked={memberOpenTransit}
+                        onChange={(e) => setMemberOpenTransit(e.target.checked)}
+                        className="h-4 w-4 rounded border-white/20 bg-slate-950 text-teal-400"
+                      />
+                      <span>Open to public transit suggestions</span>
+                    </label>
                   </div>
 
                   <div>
