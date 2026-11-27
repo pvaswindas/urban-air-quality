@@ -41,7 +41,7 @@ export function PlacesModal({
               Saved places
             </h2>
             <p className="text-xs text-slate-400">
-              Pin exact coordinates for Home, Office, Gym, or frequent spots
+              Pin exact coordinates for Home, Office, Park, School, or frequent spots
             </p>
           </div>
           <button

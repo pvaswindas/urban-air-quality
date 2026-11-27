@@ -23,6 +23,8 @@ export const PLACE_CATEGORIES: ReadonlyArray<{
   { value: 'office', label: 'Office' },
   { value: 'gym', label: 'Gym' },
   { value: 'school', label: 'School' },
+  { value: 'college_daycare', label: 'College / Daycare' },
+  { value: 'park', label: 'Park' },
   { value: 'cafe', label: 'Cafe' },
   { value: 'mall', label: 'Mall' },
   { value: 'custom', label: 'Custom' },

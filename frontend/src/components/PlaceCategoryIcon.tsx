@@ -6,6 +6,7 @@ import {
   Home,
   MapPin,
   ShoppingBag,
+  Trees,
 } from 'lucide-react';
 import type { PlaceCategoryType } from '../types/conditions';
 
@@ -29,7 +30,10 @@ export function PlaceCategoryIcon({
     case 'gym':
       return <Dumbbell aria-hidden="true" className={className} />;
     case 'school':
+    case 'college_daycare':
       return <GraduationCap aria-hidden="true" className={className} />;
+    case 'park':
+      return <Trees aria-hidden="true" className={className} />;
     case 'cafe':
       return <Coffee aria-hidden="true" className={className} />;
     case 'mall':
