@@ -32,6 +32,7 @@ import type {
   LanguageType,
   LocationCandidate,
   MemoryResponse,
+  PlanDayType,
   PlanRequest,
   PlanResponse,
   SavedPlace,
@@ -125,6 +126,10 @@ export function App(): JSX.Element {
     () => initialSaved === null,
   );
   const [activeView, setActiveView] = useState<AppView>(() => parseHashView());
+  const [dayType, setDayType] = useState<PlanDayType>(() => {
+    const day = new Date().getDay();
+    return day === 0 || day === 6 ? 'weekend' : 'weekday';
+  });
   const [selectedMemberFilter, setSelectedMemberFilter] = useState<
     string | null
   >(null);
@@ -209,6 +214,7 @@ export function App(): JSX.Element {
         has_air_purifier: activeProfile.hasAirPurifier,
         language: activeProfile.language,
         user_id: userId,
+        day_type: dayType,
       };
 
       try {
@@ -234,7 +240,7 @@ export function App(): JSX.Element {
         }
       }
     },
-    [userId, getAuthHeaders],
+    [userId, dayType, getAuthHeaders],
   );
 
   useEffect(() => {
@@ -676,7 +682,10 @@ export function App(): JSX.Element {
                       plan={plan}
                       profile={profile}
                       isSoloMode={isSoloMode}
+                      dayType={dayType}
+                      isLoading={isLoading}
                       selectedMemberFilter={selectedMemberFilter}
+                      onChangeDayType={setDayType}
                       onSelectMemberFilter={setSelectedMemberFilter}
                       onGoToHousehold={() => handleSelectView('household')}
                     />

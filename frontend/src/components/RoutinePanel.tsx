@@ -4,6 +4,7 @@ import type { PlanResponse, RiskLevelType } from '../types/conditions';
 interface RoutinePanelProps {
   plan: PlanResponse;
   displayName: string;
+  selectedMemberFilter?: string | null;
 }
 
 const RISK_STYLES: Record<RiskLevelType, string> = {
@@ -68,6 +69,7 @@ function buildSafetyBriefText(plan: PlanResponse): string {
 export function RoutinePanel({
   plan,
   displayName,
+  selectedMemberFilter = null,
 }: RoutinePanelProps): JSX.Element {
   const [completedSlots, setCompletedSlots] = useState<Record<string, boolean>>(
     {},
@@ -85,8 +87,18 @@ export function RoutinePanel({
     }
   };
 
-  const totalBlocks = plan.routine_blocks.length;
-  const completedCount = plan.routine_blocks.filter(
+  const visibleBlocks =
+    selectedMemberFilter === null
+      ? plan.routine_blocks
+      : plan.routine_blocks.filter(
+          (b) =>
+            b.member_name === undefined ||
+            b.member_name === null ||
+            b.member_name === selectedMemberFilter,
+        );
+
+  const totalBlocks = visibleBlocks.length;
+  const completedCount = visibleBlocks.filter(
     (b, idx) => Boolean(completedSlots[`${idx}-${b.time_label}`]),
   ).length;
   const progressPct =
@@ -147,7 +159,7 @@ export function RoutinePanel({
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-3">
-          {plan.routine_blocks.map((block, idx) => {
+          {visibleBlocks.map((block, idx) => {
             const slotKey = `${idx}-${block.time_label}`;
             const checked = Boolean(completedSlots[slotKey]);
             return (
@@ -172,7 +184,14 @@ export function RoutinePanel({
                     </span>
                   </label>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {block.member_name !== undefined &&
+                      block.member_name !== null &&
+                      block.member_name.trim() !== '' && (
+                        <span className="rounded-full border border-teal-400/30 bg-teal-400/15 px-2.5 py-0.5 text-[11px] font-semibold text-teal-200">
+                          {block.member_name}
+                        </span>
+                      )}
                     {block.mask_required && (
                       <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-slate-950">
                         N95 required
@@ -194,11 +213,22 @@ export function RoutinePanel({
                   {block.activity}
                 </p>
                 <p className="mt-1 text-sm text-slate-300">{block.action}</p>
+                {block.trade_off !== undefined &&
+                  block.trade_off !== null &&
+                  block.trade_off !== '' && (
+                    <p className="mt-2 rounded-lg border border-amber-400/20 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-100">
+                      <strong className="font-semibold text-amber-200">
+                        Practical trade-off:
+                      </strong>{' '}
+                      {block.trade_off}
+                    </p>
+                  )}
                 {block.why_it_matters !== undefined &&
                   block.why_it_matters !== null &&
                   block.why_it_matters !== '' && (
                     <p className="mt-1.5 text-xs text-teal-300/90">
-                      Why it matters: {block.why_it_matters}
+                      <strong className="font-semibold">Direct impact:</strong>{' '}
+                      {block.why_it_matters}
                     </p>
                   )}
               </div>
