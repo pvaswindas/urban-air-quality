@@ -60,9 +60,13 @@ _SYSTEM_INSTRUCTION = (
     "outdoor exertion, and gently remind the user to consult a doctor if "
     "symptoms persist (without making a medical diagnosis).\n"
     "7. When `USER_SETUP` is provided, respect `active_day_type` (`weekday` vs "
-    "`weekend`) and each member's `commute_mode`, `open_to_public_transit`, and "
-    "matching `routines`, aligning blocks to actual wake/sleep schedules and "
-    "referencing owned gear and custom items.\n"
+    "`weekend`), `living_setup` (including `kids_and_parents`), `pets` (brief "
+    "midday dog walks; keep bird cages away from open windows, kitchen fumes, "
+    "and coils), `infant_toddler` strict protection, `sensitive_eyes` eyewear/"
+    "rinsing, `auto_rickshaw` open-air exposure, and home gear (`desert_air_cooler` "
+    "draws unfiltered outside air, `standard_split_ac` recirculates indoor air "
+    "without HEPA filtration, `cloth_surgical_mask` needs upgrade to N95 on Poor+ "
+    "days, and `incense_mosquito_coil` spikes bedroom PM2.5).\n"
     "8. Include a concrete `why_it_matters` direct-impact sentence on every "
     "`RoutineBlock`, attach `member_name` when targeting a specific member, and "
     "provide a realistic `trade_off` (e.g., shorter 20-minute window or indoor "
@@ -470,6 +474,32 @@ def build_deterministic_fallback_plan(
         indoor_actions.append(
             "Consider a DIY Corsi-Rosenthal box fan filter if indoor haze persists."
         )
+
+    if setup is not None:
+        indoor_devs = set(setup.home_gear.indoor_devices)
+        if "desert_air_cooler" in indoor_devs and naqi.index >= 201:
+            indoor_actions.append(
+                "Pause desert air coolers during peak smog or pair with room "
+                "filtration so unfiltered outdoor haze stays out."
+            )
+        if "standard_split_ac" in indoor_devs and "hepa_purifier" not in indoor_devs:
+            indoor_actions.append(
+                "Run your split AC in recirculation mode — it cools without "
+                "removing PM2.5, so pair it with an ozone-free HEPA filter."
+            )
+        if (
+            "incense_mosquito_coil" in setup.home_gear.heating_cooking
+            and naqi.index >= 150
+        ):
+            indoor_actions.append(
+                "Swap burning incense or mosquito coils for a liquid vaporizer "
+                "on hazy nights to avoid indoor soot buildup."
+            )
+        if "bird" in setup.lifestyle.pets and naqi.index >= 150:
+            indoor_actions.append(
+                "Keep pet bird cages strictly away from open windows, kitchen "
+                "fumes, and burning incense or mosquito coils."
+            )
 
     has_co_risk = (
         safety.co_heating_warning or request.indoor_heating in _COMBUSTION_HEATING

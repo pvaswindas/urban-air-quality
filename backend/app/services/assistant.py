@@ -40,7 +40,10 @@ _SYSTEM_INSTRUCTION = (
     "worse) or when `mask_tier` is `n95_recommended` or `n95_mandatory`.\n"
     "2. Never leak raw ISO timestamps (use 12-hour AM/PM times like 4:00 PM), "
     "AI model names, or internal storage names.\n"
-    "3. Explain practical trade-offs and direct health impact clearly.\n"
+    "3. Explain practical trade-offs and direct health impact clearly, factoring "
+    "in `pets`, joint-family (`kids_and_parents`) or `infant_toddler` needs, "
+    "`sensitive_eyes`, `auto_rickshaw` exposure, evaporative coolers, standard "
+    "split ACs, and incense/mosquito coils when present in `user_setup`.\n"
     "4. When the user asks about changing plans, timing an outing, or comparing "
     "today vs. tomorrow, return a `suggested_plan` with `day_scope` ('today' or "
     "'tomorrow'), a 12-hour `time_window`, concise `action`, realistic `trade_off`, "
@@ -144,9 +147,15 @@ def _match_member_name(message: str, setup: UserSetup | None) -> str | None:
     for member in setup.members:
         if member.name.strip() and member.name.strip().lower() in lower_msg:
             return member.name.strip()
-    if any(kw in lower_msg for kw in ("kid", "child", "children", "school")):
+    if any(
+        kw in lower_msg
+        for kw in ("kid", "child", "children", "school", "infant", "toddler", "baby")
+    ):
         for member in setup.members:
-            if member.age_group in {"child", "teen", "infant"}:
+            if (
+                member.age_group in {"child", "teen", "infant"}
+                or member.daily_role == "infant_toddler"
+            ):
                 return member.name.strip()
     if any(kw in lower_msg for kw in ("parent", "senior", "elder")):
         for member in setup.members:
@@ -313,6 +322,7 @@ def _build_assistant_prompt(
                     "relationship": m.relationship,
                     "age_group": m.age_group,
                     "conditions": m.conditions,
+                    "daily_role": m.daily_role,
                     "commute_mode": m.commute_mode,
                     "open_to_public_transit": m.open_to_public_transit,
                     "routines": [
