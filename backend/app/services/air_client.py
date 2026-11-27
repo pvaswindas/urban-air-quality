@@ -1,7 +1,7 @@
 """OpenAQ v3 and Open-Meteo air quality client with 15-minute TTL caching."""
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 from cachetools import TTLCache
@@ -24,14 +24,15 @@ class ExternalAirQualityError(Exception):
 
 @dataclass(frozen=True)
 class AirQualityBundle:
-    """Current pollutant readings, 24-hour PM2.5 forecast, and provenance.
+    """Current pollutant readings, 24h/48h PM2.5 forecast, and provenance.
 
     Attributes:
         pollutants: Current pollutant concentrations in CPCB-compatible units.
-        hourly_pm25: 24-hour hourly PM2.5 forecast points.
+        hourly_pm25: Next 24-hour hourly PM2.5 forecast points.
         is_fallback: True if Open-Meteo AQ was used for current readings.
         data_sources: Provenance labels describing data origins.
         sensor_distance_km: Haversine distance to matched OpenAQ station, if any.
+        hourly_pm25_48h: Extended 48-hour hourly PM2.5 forecast points.
     """
 
     pollutants: PollutantReadings
@@ -39,6 +40,7 @@ class AirQualityBundle:
     is_fallback: bool
     data_sources: list[str]
     sensor_distance_km: float | None = None
+    hourly_pm25_48h: list[HourlyPm25Point] = field(default_factory=list)
 
 
 def clear_air_cache() -> None:
@@ -198,7 +200,7 @@ async def _fetch_open_meteo_aq(
             "pm2_5,pm10,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide,ozone"
         ),
         "hourly": "pm2_5",
-        "forecast_hours": 24,
+        "forecast_hours": 48,
         "timezone": "auto",
     }
     try:
@@ -272,26 +274,29 @@ async def fetch_air_quality(
         return cached
 
     openaq_match = await _fetch_openaq_current(lat, lon, openaq_api_key)
-    meteo_readings, hourly_pm25 = await _fetch_open_meteo_aq(lat, lon)
+    meteo_readings, hourly_pm25_48h = await _fetch_open_meteo_aq(lat, lon)
+    hourly_pm25_24h = hourly_pm25_48h[:24]
 
     if openaq_match is not None:
         openaq_readings, sensor_distance_km = openaq_match
         bundle = AirQualityBundle(
             pollutants=openaq_readings,
-            hourly_pm25=hourly_pm25,
+            hourly_pm25=hourly_pm25_24h,
             is_fallback=False,
             data_sources=[
                 "openaq_v3 (live_data)",
                 "open_meteo_air_quality (modelled_estimate)",
             ],
             sensor_distance_km=sensor_distance_km,
+            hourly_pm25_48h=hourly_pm25_48h,
         )
     else:
         bundle = AirQualityBundle(
             pollutants=meteo_readings,
-            hourly_pm25=hourly_pm25,
+            hourly_pm25=hourly_pm25_24h,
             is_fallback=True,
             data_sources=["open_meteo_air_quality (modelled_estimate)"],
+            hourly_pm25_48h=hourly_pm25_48h,
         )
 
     _air_cache[cache_key] = bundle

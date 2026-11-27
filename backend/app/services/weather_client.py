@@ -219,7 +219,7 @@ async def fetch_weather(lat: float, lon: float) -> WeatherBundle:
             "relative_humidity_2m,wind_speed_10m,weather_code"
         ),
         "hourly": "temperature_2m",
-        "forecast_hours": 24,
+        "forecast_hours": 48,
         "timezone": "auto",
     }
     try:
