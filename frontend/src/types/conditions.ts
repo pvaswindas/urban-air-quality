@@ -289,13 +289,15 @@ export type HealthConditionType =
   | 'allergies_sinusitis'
   | 'heart_condition'
   | 'pregnancy'
-  | 'migraines';
+  | 'migraines'
+  | 'sensitive_eyes';
 
 export type DailyRoleType =
   | 'wfh'
   | 'office_commuter'
   | 'outdoor_worker'
   | 'school_student'
+  | 'infant_toddler'
   | 'runner_athlete'
   | 'homemaker'
   | 'retired';
@@ -303,6 +305,8 @@ export type DailyRoleType =
 export type IndoorDeviceType =
   | 'hepa_purifier'
   | 'ac_pm25_filter'
+  | 'standard_split_ac'
+  | 'desert_air_cooler'
   | 'kitchen_chimney_exhaust'
   | 'cross_ventilation'
   | 'humidifier'
@@ -312,6 +316,7 @@ export type IndoorDeviceType =
 export type PersonalGearType =
   | 'n95_ffp2_mask'
   | 'n99_respirator'
+  | 'cloth_surgical_mask'
   | 'car_hepa_filter'
   | 'two_wheeler_helmet';
 
@@ -321,14 +326,18 @@ export type HeatingCookingType =
   | 'electric_heater'
   | 'gas_geyser'
   | 'angithi_charcoal'
-  | 'wood_stove';
+  | 'wood_stove'
+  | 'incense_mosquito_coil';
 
 export type LivingSetupType =
   | 'alone'
   | 'family'
   | 'with_kids'
   | 'with_elderly'
+  | 'kids_and_parents'
   | 'roommates';
+
+export type PetType = 'dog' | 'cat' | 'bird' | 'other';
 
 export type WorkModeType =
   | 'wfh'
@@ -341,6 +350,7 @@ export type WorkModeType =
 export type CommuteModeType =
   | 'none'
   | 'two_wheeler'
+  | 'auto_rickshaw'
   | 'car_ac'
   | 'public_transit'
   | 'walk_cycle';
@@ -348,6 +358,7 @@ export type CommuteModeType =
 export type MemberCommuteType =
   | 'none'
   | 'two_wheeler'
+  | 'auto_rickshaw'
   | 'car_ac'
   | 'public_transit'
   | 'school_bus'
@@ -397,6 +408,7 @@ export interface LifestyleActivity {
 
 export interface LifestyleSetup {
   living_setup: LivingSetupType;
+  pets?: PetType[];
   work_mode: WorkModeType;
   commute_mode: CommuteModeType;
   wake_time: string;
@@ -437,6 +449,8 @@ export type PlaceCategoryType =
   | 'office'
   | 'gym'
   | 'school'
+  | 'college_daycare'
+  | 'park'
   | 'cafe'
   | 'mall'
   | 'custom';

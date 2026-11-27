@@ -27,6 +27,7 @@ HealthConditionType = Literal[
     "heart_condition",
     "pregnancy",
     "migraines",
+    "sensitive_eyes",
 ]
 
 DailyRoleType = Literal[
@@ -34,6 +35,7 @@ DailyRoleType = Literal[
     "office_commuter",
     "outdoor_worker",
     "school_student",
+    "infant_toddler",
     "runner_athlete",
     "homemaker",
     "retired",
@@ -42,6 +44,8 @@ DailyRoleType = Literal[
 IndoorDeviceType = Literal[
     "hepa_purifier",
     "ac_pm25_filter",
+    "standard_split_ac",
+    "desert_air_cooler",
     "kitchen_chimney_exhaust",
     "cross_ventilation",
     "humidifier",
@@ -52,6 +56,7 @@ IndoorDeviceType = Literal[
 PersonalGearType = Literal[
     "n95_ffp2_mask",
     "n99_respirator",
+    "cloth_surgical_mask",
     "car_hepa_filter",
     "two_wheeler_helmet",
 ]
@@ -63,6 +68,7 @@ HeatingCookingType = Literal[
     "gas_geyser",
     "angithi_charcoal",
     "wood_stove",
+    "incense_mosquito_coil",
 ]
 
 LivingSetupType = Literal[
@@ -70,8 +76,11 @@ LivingSetupType = Literal[
     "family",
     "with_kids",
     "with_elderly",
+    "kids_and_parents",
     "roommates",
 ]
+
+PetType = Literal["dog", "cat", "bird", "other"]
 
 WorkModeType = Literal[
     "wfh",
@@ -85,6 +94,7 @@ WorkModeType = Literal[
 CommuteModeType = Literal[
     "none",
     "two_wheeler",
+    "auto_rickshaw",
     "car_ac",
     "public_transit",
     "walk_cycle",
@@ -93,6 +103,7 @@ CommuteModeType = Literal[
 MemberCommuteType = Literal[
     "none",
     "two_wheeler",
+    "auto_rickshaw",
     "car_ac",
     "public_transit",
     "school_bus",
@@ -106,6 +117,8 @@ PlaceCategoryType = Literal[
     "office",
     "gym",
     "school",
+    "college_daycare",
+    "park",
     "cafe",
     "mall",
     "custom",
@@ -204,10 +217,11 @@ class LifestyleActivity(BaseModel):
 
 
 class LifestyleSetup(BaseModel):
-    """Household living mode, work/commute pattern, and daily schedule.
+    """Household living mode, pets, work/commute pattern, and daily schedule.
 
     Attributes:
         living_setup: Household composition.
+        pets: Pets living in the home (max 4).
         work_mode: Primary work or study arrangement.
         commute_mode: Primary transport mode.
         wake_time: Typical wake-up time (HH:MM).
@@ -216,6 +230,7 @@ class LifestyleSetup(BaseModel):
     """
 
     living_setup: LivingSetupType = "alone"
+    pets: list[PetType] = Field(default_factory=list, max_length=4)
     work_mode: WorkModeType = "office"
     commute_mode: CommuteModeType = "none"
     wake_time: str = "07:00"
