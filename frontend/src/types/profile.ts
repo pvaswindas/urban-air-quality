@@ -9,6 +9,10 @@ import type {
 export interface UserProfile {
   displayName: string;
   homeCity: string;
+  homeLat?: number;
+  homeLon?: number;
+  homeAdmin1?: string | null;
+  onboardingCompleted?: boolean;
   savedCities: string[];
   persona: PersonaType;
   activities: string[];
