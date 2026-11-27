@@ -1,15 +1,21 @@
 import { type FormEvent, useState } from 'react';
 import { useAuth } from '../lib/auth';
 import { LANGUAGE_LABELS, PERSONA_LABELS } from '../lib/profile';
-import type { LanguageType, SavedPlace } from '../types/conditions';
+import type {
+  LanguageType,
+  LocationCandidate,
+  SavedPlace,
+} from '../types/conditions';
 import type { LocationTarget, UserProfile } from '../types/profile';
+import { LocationAutocomplete } from './LocationAutocomplete';
 
 interface TopBarProps {
   profile: UserProfile;
   savedPlaces: SavedPlace[];
-  activeTarget: LocationTarget;
+  activeTarget: LocationTarget | null;
   isLoading: boolean;
   onExploreCity: (city: string) => void;
+  onExploreLocation: (candidate: LocationCandidate) => void;
   onSelectSavedPlace: (place: SavedPlace) => void;
   onUseGeolocation: () => void;
   onOpenPlacesModal: () => void;
@@ -21,8 +27,8 @@ interface TopBarProps {
 const LANGUAGES: readonly LanguageType[] = ['en', 'hi', 'hinglish'];
 
 /**
- * Sticky translucent glass navigation bar with Explore search, Live Location,
- * Saved Places pills, language switcher, and Google Sign-In / Profile controls.
+ * Sticky translucent glass navigation bar with live location autocomplete,
+ * Live Location, Saved Places pills, language switcher, and account controls.
  */
 export function TopBar({
   profile,
@@ -30,6 +36,7 @@ export function TopBar({
   activeTarget,
   isLoading,
   onExploreCity,
+  onExploreLocation,
   onSelectSavedPlace,
   onUseGeolocation,
   onOpenPlacesModal,
@@ -70,9 +77,9 @@ export function TopBar({
   };
 
   const activeExploreLower =
-    activeTarget.kind === 'explore' ? activeTarget.city.toLowerCase() : '';
+    activeTarget?.kind === 'explore' ? activeTarget.city.toLowerCase() : '';
   const activePlaceId =
-    activeTarget.kind === 'saved_place' ? activeTarget.place.id : '';
+    activeTarget?.kind === 'saved_place' ? activeTarget.place.id : '';
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-slate-950/80 backdrop-blur-xl">
@@ -199,23 +206,29 @@ export function TopBar({
         <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <form
             onSubmit={handleSearchSubmit}
-            className="flex flex-1 items-center gap-2 sm:max-w-sm"
+            className="flex flex-1 items-center gap-2 sm:max-w-md"
           >
             <label htmlFor="topbar-city-search" className="sr-only">
-              Explore any city
+              Explore any city or neighborhood
             </label>
-            <input
-              id="topbar-city-search"
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Explore any city (e.g. Jaipur, Patna)"
-              className="w-full rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-400/20"
-            />
+            <div className="min-w-0 flex-1">
+              <LocationAutocomplete
+                id="topbar-city-search"
+                value={searchInput}
+                onValueChange={setSearchInput}
+                onSelect={(candidate) => {
+                  setGeoError('');
+                  onExploreLocation(candidate);
+                }}
+                clearOnSelect
+                placeholder="Search city or neighborhood..."
+                inputClassName="min-h-[40px] w-full rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 pr-8 text-sm text-white placeholder:text-slate-400 focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-400/20"
+              />
+            </div>
             <button
               type="submit"
               disabled={isLoading || searchInput.trim() === ''}
-              className="shrink-0 rounded-lg bg-teal-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+              className="min-h-[40px] shrink-0 rounded-lg bg-teal-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
             >
               Explore
             </button>
@@ -224,8 +237,8 @@ export function TopBar({
               onClick={handleNearMe}
               disabled={isLoading}
               title="Use your current GPS location"
-              className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
-                activeTarget.kind === 'live'
+              className={`min-h-[40px] shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
+                activeTarget?.kind === 'live'
                   ? 'border-teal-400 bg-teal-400/20 text-teal-200'
                   : 'border-white/15 bg-white/5 text-slate-200 hover:border-teal-400/50 hover:text-white'
               }`}

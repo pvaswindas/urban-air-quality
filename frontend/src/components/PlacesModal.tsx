@@ -1,9 +1,8 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import {
   createSavedPlace,
   deleteSavedPlace,
   reverseGeocode,
-  searchLocations,
   updateSavedPlace,
 } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -12,6 +11,7 @@ import type {
   PlaceCategoryType,
   SavedPlace,
 } from '../types/conditions';
+import { LocationAutocomplete } from './LocationAutocomplete';
 
 interface PlacesModalProps {
   isOpen: boolean;
@@ -58,44 +58,8 @@ export function PlacesModal({
   const [typicalEnd, setTypicalEnd] = useState<string>('');
 
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [candidates, setCandidates] = useState<LocationCandidate[]>([]);
-  const [isSearching, setIsSearching] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string>('');
-
-  useEffect(() => {
-    const trimmed = searchQuery.trim();
-    if (!isOpen || trimmed.length < 2) {
-      setCandidates([]);
-      return;
-    }
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setIsSearching(true);
-      void searchLocations(trimmed, 5, controller.signal)
-        .then((res) => {
-          if (!controller.signal.aborted) {
-            setCandidates(res);
-          }
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) {
-            setCandidates([]);
-          }
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) {
-            setIsSearching(false);
-          }
-        });
-    }, 300);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [isOpen, searchQuery]);
 
   if (!isOpen) {
     return null;
@@ -112,7 +76,6 @@ export function PlacesModal({
     setTypicalStart('');
     setTypicalEnd('');
     setSearchQuery('');
-    setCandidates([]);
     setErrorMessage('');
   };
 
@@ -138,7 +101,6 @@ export function PlacesModal({
       setLabel(candidate.name);
     }
     setSearchQuery('');
-    setCandidates([]);
   };
 
   const handleCaptureGps = (): void => {
@@ -339,44 +301,16 @@ export function PlacesModal({
               </button>
             </div>
 
-            <div className="relative">
-              <label
-                htmlFor="place-autocomplete"
-                className="block text-xs font-medium text-slate-300"
-              >
-                Search neighborhood or city
-              </label>
-              <input
-                id="place-autocomplete"
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Type to search (e.g. Indiranagar, Hauz Khas)"
-                className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
-              />
-              {isSearching && (
-                <p className="mt-1 text-[11px] text-slate-400">Searching...</p>
-              )}
-              {candidates.length > 0 && (
-                <ul className="mt-1 max-h-40 overflow-y-auto rounded-lg border border-white/15 bg-slate-900 p-1 shadow-xl">
-                  {candidates.map((cand) => (
-                    <li key={`${cand.name}-${cand.lat}-${cand.lon}`}>
-                      <button
-                        type="button"
-                        onClick={() => handlePickCandidate(cand)}
-                        className="w-full rounded-md px-3 py-1.5 text-left text-xs text-slate-200 hover:bg-white/10"
-                      >
-                        <span className="font-semibold text-white">
-                          {cand.name}
-                        </span>
-                        {cand.area_name !== null ? ` · ${cand.area_name}` : ''}
-                        {cand.admin1 !== null ? `, ${cand.admin1}` : ''}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            <LocationAutocomplete
+              id="place-autocomplete"
+              label="Search neighborhood or city"
+              placeholder="Type to search (e.g. Indiranagar, Hauz Khas)"
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+              onSelect={handlePickCandidate}
+              clearOnSelect
+              inputClassName="mt-1 min-h-[44px] w-full rounded-lg border border-white/15 bg-slate-900 px-3 py-2 pr-8 text-sm text-white focus:border-teal-400 focus:outline-none"
+            />
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
