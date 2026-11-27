@@ -10,6 +10,7 @@ from google.cloud import firestore
 
 from app.core.config import Settings
 from app.schemas.account import SavedPlace, SavedPlaceCreate, UserSetup
+from app.schemas.assistant import SavedAssistantPlan
 from app.schemas.memory import (
     CheckInRecord,
     CheckInRequest,
@@ -36,6 +37,10 @@ class PlaceNotFoundError(KeyError):
 
 class TooManyPlacesError(ValueError):
     """Raised when adding a place would exceed the 10-place limit."""
+
+
+class SavedPlanNotFoundError(KeyError):
+    """Raised when a requested saved assistant plan ID does not exist."""
 
 
 def validate_user_id(user_id: str) -> str:
@@ -179,6 +184,26 @@ class MemoryStore(Protocol):
         """Delete a saved place and return the updated list."""
         ...
 
+    async def get_saved_plans(self, user_id: str) -> list[SavedAssistantPlan]:
+        """List saved assistant plans for user_id (most recent first)."""
+        ...
+
+    async def add_saved_plan(
+        self,
+        user_id: str,
+        plan: SavedAssistantPlan,
+    ) -> list[SavedAssistantPlan]:
+        """Save an assistant plan (max 12) and return the updated list."""
+        ...
+
+    async def delete_saved_plan(
+        self,
+        user_id: str,
+        plan_id: str,
+    ) -> list[SavedAssistantPlan]:
+        """Delete a saved assistant plan and return the updated list."""
+        ...
+
 
 def _build_place(payload: SavedPlaceCreate, forced_id: str | None = None) -> SavedPlace:
     """Convert a SavedPlaceCreate payload into a SavedPlace with a guaranteed ID."""
@@ -276,10 +301,11 @@ class InMemoryStore(_PlacesMixin):
     """Thread-safe process-local memory store used when Firestore is disabled."""
 
     def __init__(self) -> None:
-        """Initialize empty in-memory profile, setup, and check-in maps."""
+        """Initialize empty in-memory profile, setup, check-in, and plan maps."""
         self._profiles: dict[str, SyncedProfile] = {}
         self._setups: dict[str, UserSetup] = {}
         self._checkins: dict[str, dict[str, CheckInRecord]] = {}
+        self._saved_plans: dict[str, list[SavedAssistantPlan]] = {}
 
     async def get_memory(self, user_id: str) -> MemoryResponse:
         """Return stored profile and 7-day summary from memory.
@@ -381,6 +407,54 @@ class InMemoryStore(_PlacesMixin):
             for date_key, record in guest_checkins.items():
                 if date_key not in auth_checkins:
                     auth_checkins[date_key] = record
+
+        guest_plans = self._saved_plans.get(guest_user_id, [])
+        if guest_plans:
+            auth_plans = list(self._saved_plans.get(auth_user_id, []))
+            existing_ids = {p.id for p in auth_plans}
+            merged = list(auth_plans)
+            for gp in guest_plans:
+                if gp.id not in existing_ids:
+                    merged.append(gp)
+            self._saved_plans[auth_user_id] = merged[:12]
+
+    async def get_saved_plans(self, user_id: str) -> list[SavedAssistantPlan]:
+        """Return saved assistant plans in memory (most recent first)."""
+        validate_storage_key(user_id)
+        return list(self._saved_plans.get(user_id, []))
+
+    async def add_saved_plan(
+        self,
+        user_id: str,
+        plan: SavedAssistantPlan,
+    ) -> list[SavedAssistantPlan]:
+        """Save an assistant plan in memory (max 12 most recent) and return list."""
+        validate_storage_key(user_id)
+        plan_id = plan.id.strip() or uuid.uuid4().hex[:12]
+        stored_plan = plan.model_copy(
+            update={
+                "id": plan_id,
+                "created_at": plan.created_at or datetime.now(UTC).isoformat(),
+            }
+        )
+        existing = [p for p in self._saved_plans.get(user_id, []) if p.id != plan_id]
+        updated = [stored_plan, *existing][:12]
+        self._saved_plans[user_id] = updated
+        return list(updated)
+
+    async def delete_saved_plan(
+        self,
+        user_id: str,
+        plan_id: str,
+    ) -> list[SavedAssistantPlan]:
+        """Delete a saved assistant plan from memory or raise SavedPlanNotFoundError."""
+        validate_storage_key(user_id)
+        existing = self._saved_plans.get(user_id, [])
+        remaining = [p for p in existing if p.id != plan_id]
+        if len(remaining) == len(existing):
+            raise SavedPlanNotFoundError(f"Saved plan '{plan_id}' was not found.")
+        self._saved_plans[user_id] = remaining
+        return list(remaining)
 
 
 class FirestoreMemoryStore(_PlacesMixin):
@@ -540,6 +614,86 @@ class FirestoreMemoryStore(_PlacesMixin):
                     .document(rec.date_key)
                     .set(rec.model_dump())
                 )
+
+        guest_plans = await self.get_saved_plans(guest_user_id)
+        if guest_plans:
+            auth_plans = await self.get_saved_plans(auth_user_id)
+            existing_ids = {p.id for p in auth_plans}
+            merged = list(auth_plans)
+            for gp in guest_plans:
+                if gp.id not in existing_ids:
+                    merged.append(gp)
+            await auth_ref.set(
+                {
+                    "saved_plans": [p.model_dump() for p in merged[:12]],
+                    "updated_at": datetime.now(UTC).isoformat(),
+                },
+                merge=True,
+            )
+
+    async def get_saved_plans(self, user_id: str) -> list[SavedAssistantPlan]:
+        """Fetch saved assistant plans from Firestore (most recent first)."""
+        validate_storage_key(user_id)
+        user_ref = self._client.collection("users").document(user_id)
+        user_doc = await user_ref.get()
+        if not user_doc.exists:
+            return []
+        raw = user_doc.to_dict() or {}
+        raw_plans = raw.get("saved_plans")
+        if not isinstance(raw_plans, list):
+            return []
+        return [
+            SavedAssistantPlan.model_validate(item)
+            for item in raw_plans
+            if isinstance(item, dict)
+        ]
+
+    async def add_saved_plan(
+        self,
+        user_id: str,
+        plan: SavedAssistantPlan,
+    ) -> list[SavedAssistantPlan]:
+        """Save an assistant plan in Firestore (max 12 most recent)."""
+        validate_storage_key(user_id)
+        plan_id = plan.id.strip() or uuid.uuid4().hex[:12]
+        stored_plan = plan.model_copy(
+            update={
+                "id": plan_id,
+                "created_at": plan.created_at or datetime.now(UTC).isoformat(),
+            }
+        )
+        existing = [p for p in await self.get_saved_plans(user_id) if p.id != plan_id]
+        updated = [stored_plan, *existing][:12]
+        user_ref = self._client.collection("users").document(user_id)
+        await user_ref.set(
+            {
+                "saved_plans": [p.model_dump() for p in updated],
+                "updated_at": datetime.now(UTC).isoformat(),
+            },
+            merge=True,
+        )
+        return updated
+
+    async def delete_saved_plan(
+        self,
+        user_id: str,
+        plan_id: str,
+    ) -> list[SavedAssistantPlan]:
+        """Delete a saved assistant plan or raise SavedPlanNotFoundError."""
+        validate_storage_key(user_id)
+        existing = await self.get_saved_plans(user_id)
+        remaining = [p for p in existing if p.id != plan_id]
+        if len(remaining) == len(existing):
+            raise SavedPlanNotFoundError(f"Saved plan '{plan_id}' was not found.")
+        user_ref = self._client.collection("users").document(user_id)
+        await user_ref.set(
+            {
+                "saved_plans": [p.model_dump() for p in remaining],
+                "updated_at": datetime.now(UTC).isoformat(),
+            },
+            merge=True,
+        )
+        return remaining
 
 
 def clear_memory_store_cache() -> None:
