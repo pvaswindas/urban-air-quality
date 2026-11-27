@@ -525,3 +525,41 @@ export interface TimelineResponse {
   stops: PlaceTimelineStop[];
   travel_alert: TravelAlert | null;
 }
+
+/** Single conversation turn sent in POST /api/v1/assistant/chat history. */
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+/** Saveable plan card returned by the assistant and stored for Day Plan. */
+export interface SavedAssistantPlan {
+  id?: string;
+  title: string;
+  day_scope: 'today' | 'tomorrow';
+  time_window: string;
+  member_name?: string | null;
+  action: string;
+  trade_off?: string | null;
+  direct_impact: string;
+  location_name?: string | null;
+  created_at?: string | null;
+}
+
+/** Request payload for POST /api/v1/assistant/chat. */
+export interface AssistantChatRequest {
+  message: string;
+  history: ChatTurn[];
+  city?: string;
+  lat?: number;
+  lon?: number;
+  day_type?: PlanDayType;
+  language: LanguageType;
+}
+
+/** Response payload from POST /api/v1/assistant/chat. */
+export interface AssistantChatResponse {
+  reply: string;
+  suggested_plan: SavedAssistantPlan | null;
+  follow_up_prompts: string[];
+}
