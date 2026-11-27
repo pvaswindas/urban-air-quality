@@ -38,9 +38,24 @@ function assertNoErrors(monitors: ErrorMonitors): void {
   expect(monitors.serverErrors, 'HTTP 5xx responses').toEqual([]);
 }
 
-async function dismissOnboardingIfVisible(page: Page): Promise<void> {
-  const skipBtn = page.getByRole('button', { name: 'Skip for now' });
-  if (await skipBtn.isVisible({ timeout: 2_000 }).catch(() => false)) {
+async function completeOnboardingViaGuest(
+  page: Page,
+  cityQuery = 'Pune',
+): Promise<void> {
+  const guestBtn = page.getByRole('button', { name: 'Continue as Guest' });
+  if (await guestBtn.isVisible({ timeout: 2_500 }).catch(() => false)) {
+    await guestBtn.click();
+    const searchInput = page.locator('#welcome-location-search');
+    await expect(searchInput).toBeVisible({ timeout: 5_000 });
+    await searchInput.fill(cityQuery);
+    const option = page
+      .locator('[role="listbox"] [role="option"] button')
+      .filter({ hasText: new RegExp(cityQuery, 'i') })
+      .first();
+    await expect(option).toBeVisible({ timeout: 10_000 });
+    await option.click();
+    const skipBtn = page.getByRole('button', { name: 'Skip for now' });
+    await expect(skipBtn).toBeVisible({ timeout: 5_000 });
     await skipBtn.click();
   }
 }
@@ -65,7 +80,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     });
 
     await page.goto('/');
-    await dismissOnboardingIfVisible(page);
+    await completeOnboardingViaGuest(page, 'Pune');
 
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
     await expect(
@@ -89,7 +104,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const authConfig = await authConfigRes.json();
 
     await page.goto('/');
-    await dismissOnboardingIfVisible(page);
+    await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     if (authConfig.enabled === true) {
@@ -112,7 +127,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const monitors = attachMonitors(page);
 
     await page.goto('/');
-    await dismissOnboardingIfVisible(page);
+    await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     const cityPlanPromise = page.waitForResponse(
@@ -120,7 +135,13 @@ test.describe('VayuSaathi live E2E journeys', () => {
         res.url().includes('/api/v1/plan') &&
         res.request().method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Shimla' }).click();
+    await page.locator('#topbar-city-search').fill('Shimla');
+    const shimlaOption = page
+      .locator('[role="listbox"] [role="option"] button')
+      .filter({ hasText: /Shimla/i })
+      .first();
+    await expect(shimlaOption).toBeVisible({ timeout: 10_000 });
+    await shimlaOption.click();
     const cityPlanRes = await cityPlanPromise;
     expect(cityPlanRes.status()).toBe(200);
     await expect(
@@ -156,7 +177,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const monitors = attachMonitors(page);
 
     await page.goto('/');
-    await dismissOnboardingIfVisible(page);
+    await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     await page.getByRole('button', { name: 'Eye irritation' }).click();
@@ -190,7 +211,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 
     await page.goto('/');
-    await dismissOnboardingIfVisible(page);
+    await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     await page.getByRole('button', { name: /Profile/i }).last().click();
@@ -224,7 +245,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const monitors = attachMonitors(page);
 
     await page.goto('/');
-    await dismissOnboardingIfVisible(page);
+    await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     const overflow = await page.evaluate(() => ({
@@ -249,7 +270,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const monitors = attachMonitors(page);
 
     await page.goto('/');
-    await dismissOnboardingIfVisible(page);
+    await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     await page.getByRole('button', { name: '+ Places' }).click();
@@ -316,7 +337,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const monitors = attachMonitors(page);
 
     await page.goto('/');
-    await dismissOnboardingIfVisible(page);
+    await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     await page.getByRole('button', { name: '+ Places' }).click();
@@ -369,7 +390,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const monitors = attachMonitors(page);
 
     await page.goto('/');
-    await dismissOnboardingIfVisible(page);
+    await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     const langPromise = page.waitForResponse(
@@ -404,7 +425,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const monitors = attachMonitors(page);
 
     await page.goto('/');
-    await dismissOnboardingIfVisible(page);
+    await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     await page.getByRole('button', { name: /My Setup|Household/i }).first().click();
@@ -491,7 +512,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const monitors = attachMonitors(page);
 
     await page.goto('/');
-    await dismissOnboardingIfVisible(page);
+    await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     if (isMobile) {
@@ -542,7 +563,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const monitors = attachMonitors(page);
 
     await page.goto('/');
-    await dismissOnboardingIfVisible(page);
+    await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     const quickVerdictSection = page.locator(
@@ -659,6 +680,197 @@ test.describe('VayuSaathi live E2E journeys', () => {
     expect(bodyText).not.toContain('gemini-');
     expect(bodyText).not.toContain('Firestore');
     expect(bodyText).not.toContain('Local Memory');
+
+    assertNoErrors(monitors);
+  });
+
+  test('13. Fresh Welcome gate fires zero premature plan requests before location choice', async ({
+    page,
+  }) => {
+    const monitors = attachMonitors(page);
+    let planRequests = 0;
+
+    page.on('request', (req) => {
+      if (req.url().includes('/api/v1/plan') && req.method() === 'POST') {
+        planRequests += 1;
+      }
+    });
+
+    await page.goto('/');
+
+    await expect(
+      page.getByRole('button', { name: 'Continue with Google' }),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(
+      page.getByRole('button', { name: 'Continue as Guest' }),
+    ).toBeVisible();
+
+    await page.waitForTimeout(800);
+    expect(planRequests).toBe(0);
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toContain('Delhi');
+    expect(bodyText).not.toContain('Bearer');
+    expect(bodyText).not.toContain('Firestore');
+
+    assertNoErrors(monitors);
+  });
+
+  test('14. Guest -> live autocomplete -> individual skip flow & reload persistence', async ({
+    page,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+
+    await page.getByRole('button', { name: 'Continue as Guest' }).click();
+    await expect(
+      page.getByText(
+        /Your exact area lets us check the nearest air sensor and local wind/i,
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Allow live location' }),
+    ).toBeVisible();
+
+    const step2Overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(step2Overflow.scrollWidth).toBeLessThanOrEqual(
+      step2Overflow.innerWidth + 1,
+    );
+
+    await page.locator('#welcome-location-search').fill('Kochi');
+    const kochiOption = page
+      .locator('[role="listbox"] [role="option"] button')
+      .filter({ hasText: /Kochi/i })
+      .filter({ hasText: /Kerala/i })
+      .first();
+    await expect(kochiOption).toBeVisible({ timeout: 10_000 });
+    await kochiOption.click();
+
+    await expect(
+      page.getByRole('heading', { name: 'Who are you planning for?' }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Skip anytime and we'll tailor everything just for you/i),
+    ).toBeVisible();
+
+    const step3Overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(step3Overflow.scrollWidth).toBeLessThanOrEqual(
+      step3Overflow.innerWidth + 1,
+    );
+
+    const planPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+    const planRes = await planPromise;
+    expect(planRes.status()).toBe(200);
+
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+    await expect(
+      page.getByRole('heading', { name: /Kochi/i }),
+    ).toBeVisible({ timeout: 15_000 });
+
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toMatch(/\b202\d-\d{2}-\d{2}T/);
+    expect(bodyText).not.toContain('gemini-');
+    expect(bodyText).not.toContain('Firestore');
+    expect(bodyText).not.toContain('Local Memory');
+
+    // Reload persistence: Welcome screen should NOT reappear and Kochi stays active.
+    await page.reload();
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+    await expect(
+      page.getByRole('heading', { name: /Kochi/i }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByRole('button', { name: 'Continue as Guest' }),
+    ).toHaveCount(0);
+
+    const dashOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(dashOverflow.scrollWidth).toBeLessThanOrEqual(
+      dashOverflow.innerWidth + 1,
+    );
+
+    assertNoErrors(monitors);
+  });
+
+  test('15. Step 3 adaptive household quick-add saves Home and personalizes dashboard', async ({
+    page,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Continue as Guest' }).click();
+
+    await page.locator('#welcome-location-search').fill('Pune');
+    const puneOption = page
+      .locator('[role="listbox"] [role="option"] button')
+      .filter({ hasText: /Pune/i })
+      .filter({ hasText: /Maharashtra/i })
+      .first();
+    await expect(puneOption).toBeVisible({ timeout: 10_000 });
+    await puneOption.click();
+
+    await page.getByRole('button', { name: /Family with kids/i }).click();
+    await page.locator('#welcome-member-name').fill('Riya');
+    await page.getByRole('button', { name: 'Asthma', exact: true }).click();
+    await page.getByRole('button', { name: '+ Add member' }).click();
+    await expect(page.getByText(/Riya/)).toBeVisible();
+
+    const setupPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/setup') &&
+        res.request().method() === 'PUT',
+    );
+    const placePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/places') &&
+        res.request().method() === 'POST',
+    );
+    const planPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+
+    await page.getByRole('button', { name: 'Start my assistant' }).click();
+    expect((await setupPromise).status()).toBe(200);
+    expect((await placePromise).status()).toBe(200);
+    expect((await planPromise).status()).toBe(200);
+
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+    await expect(
+      page.getByRole('heading', { name: /Home · Pune/i }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page
+        .locator('section[aria-labelledby="household-protection-heading"]')
+        .getByText('Riya'),
+    ).toBeVisible();
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
 
     assertNoErrors(monitors);
   });
