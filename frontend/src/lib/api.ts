@@ -1,5 +1,7 @@
 import type {
   AccountResponse,
+  AssistantChatRequest,
+  AssistantChatResponse,
   AuthConfigResponse,
   CheckInRequest,
   ConditionsResponse,
@@ -8,6 +10,7 @@ import type {
   PlanRequest,
   PlanResponse,
   ReverseLocationResponse,
+  SavedAssistantPlan,
   SavedPlace,
   SavedPlaceInput,
   SyncedProfile,
@@ -532,4 +535,108 @@ export async function fetchPlaceTimeline(
 
   const data: unknown = await response.json();
   return data as TimelineResponse;
+}
+
+/**
+ * Sends a conversational plan question to `/api/v1/assistant/chat`.
+ */
+export async function sendAssistantChat(
+  payload: AssistantChatRequest,
+  authHeaders: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<AssistantChatResponse> {
+  const response = await fetch('/api/v1/assistant/chat', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not reach VayuSaathi assistant'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as AssistantChatResponse;
+}
+
+/**
+ * Fetches saved assistant plan adjustments from `/api/v1/account/saved-plans`.
+ */
+export async function fetchSavedAssistantPlans(
+  authHeaders: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<SavedAssistantPlan[]> {
+  const response = await fetch('/api/v1/account/saved-plans', {
+    method: 'GET',
+    headers: { Accept: 'application/json', ...authHeaders },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not load saved plans'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as SavedAssistantPlan[];
+}
+
+/**
+ * Persists a suggested plan card via POST `/api/v1/account/saved-plans`.
+ */
+export async function saveAssistantPlan(
+  plan: SavedAssistantPlan,
+  authHeaders: Record<string, string>,
+): Promise<SavedAssistantPlan[]> {
+  const response = await fetch('/api/v1/account/saved-plans', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify(plan),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not save plan adjustment'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as SavedAssistantPlan[];
+}
+
+/**
+ * Deletes a saved assistant plan adjustment by ID.
+ */
+export async function deleteSavedAssistantPlan(
+  planId: string,
+  authHeaders: Record<string, string>,
+): Promise<SavedAssistantPlan[]> {
+  const response = await fetch(
+    `/api/v1/account/saved-plans/${encodeURIComponent(planId)}`,
+    {
+      method: 'DELETE',
+      headers: { Accept: 'application/json', ...authHeaders },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not remove saved plan'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as SavedAssistantPlan[];
 }
