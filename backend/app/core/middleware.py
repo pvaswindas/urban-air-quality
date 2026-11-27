@@ -35,7 +35,7 @@ def _resolve_rate_limit_bucket(
     settings: Settings,
 ) -> tuple[str, int] | None:
     """Map an API path to its rate-limit bucket and per-minute threshold."""
-    if path == "/api/v1/plan":
+    if path in {"/api/v1/plan", "/api/v1/assistant/chat"}:
         return "plan", settings.rate_limit_plan_per_min
     if (
         path == "/api/v1/conditions"
