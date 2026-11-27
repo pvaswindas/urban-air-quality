@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+from datetime import UTC, datetime, timedelta, timezone
 
 from google import genai
 from google.genai import types
@@ -13,12 +14,13 @@ from app.schemas.conditions import ConditionsResponse
 from app.schemas.memory import SevenDaySummary
 from app.schemas.plan import (
     GeminiPlanDraft,
+    PlanDayType,
     PlanRequest,
     PlanResponse,
     RiskLevelType,
     RoutineBlock,
 )
-from app.services.rules import evaluate_household_alerts
+from app.services.rules import build_proactive_insights, evaluate_household_alerts
 
 logger = logging.getLogger(__name__)
 
@@ -57,12 +59,26 @@ _SYSTEM_INSTRUCTION = (
     "(`cough` or `breathlessness`), prioritize indoor recovery, reduce "
     "outdoor exertion, and gently remind the user to consult a doctor if "
     "symptoms persist (without making a medical diagnosis).\n"
-    "7. When `USER_SETUP` is provided, align routine blocks to the user's "
-    "actual activities and wake/sleep schedule (shifting high-intensity outdoor "
-    "activities out of worst smog hours into the best window), reference the "
-    "exact gear and custom items they own, and include a concise plain-English "
-    "`why_it_matters` explanation on every `RoutineBlock`."
+    "7. When `USER_SETUP` is provided, respect `active_day_type` (`weekday` vs "
+    "`weekend`) and each member's `commute_mode`, `open_to_public_transit`, and "
+    "matching `routines`, aligning blocks to actual wake/sleep schedules and "
+    "referencing owned gear and custom items.\n"
+    "8. Include a concrete `why_it_matters` direct-impact sentence on every "
+    "`RoutineBlock`, attach `member_name` when targeting a specific member, and "
+    "provide a realistic `trade_off` (e.g., shorter 20-minute window or indoor "
+    "swap) whenever banning an outdoor routine is impractical. Never emit raw "
+    "ISO timestamps in any text field; always use 12-hour times."
 )
+
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def resolve_day_type(requested: PlanDayType | None) -> PlanDayType:
+    """Resolve explicit or current IST weekday/weekend schedule context."""
+    if requested is not None:
+        return requested
+    ist_now = datetime.now(UTC).astimezone(_IST)
+    return "weekend" if ist_now.weekday() >= 5 else "weekday"
 
 
 def _naqi_to_risk_level(naqi_index: int) -> RiskLevelType:
@@ -98,6 +114,7 @@ def _format_12h_time(raw_time: str) -> str:
 def _build_prompt(
     request: PlanRequest,
     conditions: ConditionsResponse,
+    active_day_type: PlanDayType,
     memory_summary: SevenDaySummary | None = None,
     setup: UserSetup | None = None,
 ) -> str:
@@ -106,6 +123,7 @@ def _build_prompt(
     Args:
         request: User profile and preferences.
         conditions: Live or fallback environmental conditions.
+        active_day_type: Resolved weekday or weekend schedule context.
         memory_summary: Optional 7-day exposure and symptom summary.
         setup: Optional rich V1 UserSetup.
 
@@ -118,6 +136,7 @@ def _build_prompt(
         "indoor_heating": request.indoor_heating,
         "has_air_purifier": request.has_air_purifier,
         "language": request.language,
+        "active_day_type": active_day_type,
     }
     memory_section = ""
     if memory_summary is not None and memory_summary.days_logged > 0:
@@ -141,6 +160,13 @@ def _build_prompt(
                     "age_group": m.age_group,
                     "conditions": m.conditions,
                     "daily_role": m.daily_role,
+                    "commute_mode": m.commute_mode,
+                    "open_to_public_transit": m.open_to_public_transit,
+                    "routines": [
+                        r.model_dump()
+                        for r in m.routines
+                        if r.day_type in {"daily", active_day_type}
+                    ],
                 }
                 for m in setup.members
             ],
@@ -265,6 +291,7 @@ def build_deterministic_fallback_plan(
     Returns:
         PlanResponse marked with model_used='deterministic-fallback'.
     """
+    active_day_type = resolve_day_type(request.day_type)
     naqi = conditions.naqi
     weather = conditions.weather
     safety = conditions.safety
@@ -275,6 +302,11 @@ def build_deterministic_fallback_plan(
         pm2_5=conditions.pollutants.pm2_5,
         weather=weather,
         setup=setup,
+    )
+    proactive_insights = build_proactive_insights(
+        conditions=conditions,
+        setup=setup,
+        day_type=active_day_type,
     )
 
     best_win = conditions.hourly_window.best_outdoor_window
@@ -299,14 +331,81 @@ def build_deterministic_fallback_plan(
         else []
     )
     activities_list = setup_activities or request.activities
+    default_activity_label = (
+        "Weekend outdoor time & errands"
+        if active_day_type == "weekend"
+        else "Weekday commute & errands"
+    )
     activities_label = (
-        ", ".join(activities_list) if activities_list else "Commute & errands"
+        ", ".join(activities_list) if activities_list else default_activity_label
     )
 
-    routine_blocks: list[RoutineBlock] = [
+    member_blocks: list[RoutineBlock] = []
+    if setup is not None:
+        for member in setup.members:
+            matching = [
+                r for r in member.routines if r.day_type in {"daily", active_day_type}
+            ]
+            for routine in matching[:2]:
+                time_str = _format_12h_time(routine.preferred_time)
+                needs_mask = mask_needed and routine.outdoor
+                trade_off_text: str | None = None
+                if routine.outdoor and naqi.index > 100:
+                    if naqi.index > 200:
+                        trade_off_text = (
+                            f"If skipping {routine.name} is impractical, keep "
+                            f"outdoor play to 20 minutes near {best_label} "
+                            "with a fitted N95 or move active play indoors."
+                        )
+                    else:
+                        trade_off_text = (
+                            f"Keep {routine.name} brief (~20–25 min) or nudge it "
+                            f"closer to {best_label} when dust dips."
+                        )
+                action_text = (
+                    f"Shift {routine.name} indoors with filtered air."
+                    if (routine.outdoor and naqi.index > 300)
+                    else (
+                        f"Wear a fitted N95/FFP2 for {routine.name} "
+                        f"({routine.duration_min} min) and pace exertion."
+                        if needs_mask
+                        else (
+                            f"Go ahead with {routine.name} "
+                            f"({routine.duration_min} min) and monitor comfort."
+                        )
+                    )
+                )
+                member_blocks.append(
+                    RoutineBlock(
+                        time_label=time_str,
+                        activity=routine.name,
+                        risk_level="severe" if naqi.index > 300 else risk_level,
+                        action=action_text,
+                        mask_required=needs_mask,
+                        why_it_matters=(
+                            f"Aligning {routine.name} with cleaner air cuts "
+                            f"{member.name}'s inhaled fine-dust load."
+                        ),
+                        member_name=member.name,
+                        trade_off=trade_off_text,
+                    )
+                )
+
+    outdoor_trade_off = (
+        f"If errands cannot wait for {best_label}, combine stops into one "
+        "short trip and wear a fitted N95 mask."
+        if naqi.index > 100
+        else None
+    )
+
+    baseline_blocks: list[RoutineBlock] = [
         RoutineBlock(
             time_label=worst_label,
-            activity="Peak smog / morning hours",
+            activity=(
+                "Weekend morning peak haze"
+                if active_day_type == "weekend"
+                else "Peak smog / morning commute"
+            ),
             risk_level="severe" if naqi.index > 300 else risk_level,
             action=(
                 "Avoid strenuous outdoor activity; wear a well-fitted N95/FFP2 "
@@ -319,6 +418,7 @@ def build_deterministic_fallback_plan(
                 "Temperature inversions trap particulate pollution near ground "
                 "level during peak smog hours, increasing inhaled PM2.5 dose."
             ),
+            trade_off=outdoor_trade_off,
         ),
         RoutineBlock(
             time_label=best_label,
@@ -356,6 +456,7 @@ def build_deterministic_fallback_plan(
             ),
         ),
     ]
+    routine_blocks = [*member_blocks[:3], *baseline_blocks]
 
     indoor_actions: list[str] = [
         safety.ventilation_guidance,
@@ -409,8 +510,7 @@ def build_deterministic_fallback_plan(
     summary = (
         f"{conditions.location.name} is currently at NAQI {naqi.index} "
         f"({naqi.category}){who_text} with {weather.temp_c}°C "
-        f"(feels like {weather.feels_like_c}°C). "
-        f"Tailored for {request.persona} profile using deterministic safety rules."
+        f"(feels like {weather.feels_like_c}°C) on this {active_day_type} schedule."
     )
 
     return PlanResponse(
@@ -421,6 +521,8 @@ def build_deterministic_fallback_plan(
         myth_busters=list(safety.myth_flags),
         emergency_triggers=emergency_triggers,
         member_alerts=member_alerts,
+        proactive_insights=proactive_insights,
+        day_type=active_day_type,
         model_used=DETERMINISTIC_FALLBACK_MODEL,
         is_ai_fallback=True,
         disclaimer=MEDICAL_DISCLAIMER,
@@ -473,11 +575,17 @@ async def generate_daily_plan(
         Grounded PlanResponse from the first succeeding Gemini model or
         deterministic fallback.
     """
+    active_day_type = resolve_day_type(request.day_type)
     member_alerts = evaluate_household_alerts(
         naqi_index=conditions.naqi.index,
         pm2_5=conditions.pollutants.pm2_5,
         weather=conditions.weather,
         setup=setup,
+    )
+    proactive_insights = build_proactive_insights(
+        conditions=conditions,
+        setup=setup,
+        day_type=active_day_type,
     )
     candidate_models = _build_candidate_models(primary_model, fallback_model)
     if not gemini_api_key.strip() or not candidate_models:
@@ -495,6 +603,7 @@ async def generate_daily_plan(
     prompt = _build_prompt(
         request,
         conditions,
+        active_day_type=active_day_type,
         memory_summary=memory_summary,
         setup=setup,
     )
@@ -532,6 +641,8 @@ async def generate_daily_plan(
                 myth_busters=guarded.myth_busters,
                 emergency_triggers=guarded.emergency_triggers,
                 member_alerts=member_alerts,
+                proactive_insights=proactive_insights,
+                day_type=active_day_type,
                 model_used=model_name,
                 is_ai_fallback=False,
                 disclaimer=MEDICAL_DISCLAIMER,

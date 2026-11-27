@@ -9,7 +9,11 @@ from app.schemas.conditions import (
 )
 from app.services.air_client import fetch_air_quality
 from app.services.naqi import calculate_naqi
-from app.services.rules import compute_hourly_windows, evaluate_safety_flags
+from app.services.rules import (
+    compute_hourly_windows,
+    compute_tomorrow_outlook,
+    evaluate_safety_flags,
+)
 from app.services.weather_client import fetch_weather, resolve_city
 
 
@@ -75,7 +79,16 @@ async def build_conditions(
         )
         for pt in air_bundle.hourly_pm25
     ]
+    enriched_48h = [
+        HourlyPm25Point(
+            time=pt.time,
+            pm2_5=pt.pm2_5,
+            temp_c=weather_bundle.hourly_temps.get(pt.time),
+        )
+        for pt in (air_bundle.hourly_pm25_48h or air_bundle.hourly_pm25)
+    ]
     hourly_window = compute_hourly_windows(enriched_hourly)
+    tomorrow_outlook = compute_tomorrow_outlook(enriched_48h, naqi_result.index)
     safety = evaluate_safety_flags(
         naqi_index=naqi_result.index,
         current_pm25=air_bundle.pollutants.pm2_5,
@@ -95,6 +108,7 @@ async def build_conditions(
         naqi=naqi_result,
         weather=weather_bundle.snapshot,
         hourly_window=hourly_window,
+        tomorrow_outlook=tomorrow_outlook,
         safety=safety,
         data_sources=data_sources,
         fetched_at=datetime.now(UTC).isoformat(),
