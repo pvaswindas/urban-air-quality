@@ -56,21 +56,45 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return round(EARTH_RADIUS_KM * c, 1)
 
 
+def _is_near_duplicate(
+    candidate: LocationCandidate,
+    existing: list[LocationCandidate],
+) -> bool:
+    """Return True if candidate matches an existing result in name and region."""
+    cand_name = candidate.name.strip().lower()
+    cand_admin1 = (candidate.admin1 or "").strip().lower()
+    cand_country = candidate.country.strip().lower()
+
+    for prev in existing:
+        if prev.name.strip().lower() != cand_name:
+            continue
+        prev_admin1 = (prev.admin1 or "").strip().lower()
+        prev_country = prev.country.strip().lower()
+        if prev_admin1 == cand_admin1 and prev_country == cand_country:
+            if haversine_km(candidate.lat, candidate.lon, prev.lat, prev.lon) < 25.0:
+                return True
+            if (candidate.area_name or "").strip().lower() == (
+                prev.area_name or ""
+            ).strip().lower():
+                return True
+    return False
+
+
 async def search_locations(
     query: str,
-    limit: int = 5,
+    limit: int = 6,
 ) -> list[LocationCandidate]:
     """Search places via Open-Meteo Geocoding API with 1-hour TTL cache.
 
     Args:
-        query: Search query string.
+        query: Search query string (minimum 2 characters).
         limit: Maximum number of candidates to return (1-10).
 
     Returns:
-        List of LocationCandidate matches.
+        Deduplicated list of LocationCandidate matches.
     """
     cleaned = query.strip()
-    if not cleaned:
+    if len(cleaned) < 2:
         return []
 
     bounded_limit = max(1, min(10, limit))
@@ -81,7 +105,7 @@ async def search_locations(
 
     params: dict[str, str | int] = {
         "name": cleaned,
-        "count": bounded_limit,
+        "count": min(20, bounded_limit * 2),
         "language": "en",
         "format": "json",
     }
@@ -108,17 +132,23 @@ async def search_locations(
             raw_lon, (int, float)
         ):
             continue
+        raw_name = str(item.get("name", cleaned)).strip() or cleaned
         area = item.get("admin2") or item.get("admin3")
-        candidates.append(
-            LocationCandidate(
-                name=str(item.get("name", cleaned)),
-                area_name=str(area) if area else None,
-                admin1=str(item["admin1"]) if item.get("admin1") else None,
-                country=str(item.get("country", "Unknown")),
-                lat=float(raw_lat),
-                lon=float(raw_lon),
-            )
+        raw_admin1 = item.get("admin1")
+        raw_country = item.get("country")
+        candidate = LocationCandidate(
+            name=raw_name,
+            area_name=str(area).strip() if area else None,
+            admin1=str(raw_admin1).strip() if raw_admin1 else None,
+            country=str(raw_country).strip() if raw_country else "Unknown",
+            lat=float(raw_lat),
+            lon=float(raw_lon),
         )
+        if _is_near_duplicate(candidate, candidates):
+            continue
+        candidates.append(candidate)
+        if len(candidates) >= bounded_limit:
+            break
 
     _search_cache[cache_key] = candidates
     return candidates
