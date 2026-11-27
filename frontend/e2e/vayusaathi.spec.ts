@@ -1316,4 +1316,165 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
     assertNoErrors(monitors);
   });
+
+  test('23. Step 17 onboarding 3x2 grid, pets, new home gear, and Park saved place persist across reload', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Continue as Guest' }).click();
+
+    const searchInput = page.locator('#welcome-location-search');
+    await expect(searchInput).toBeVisible({ timeout: 5_000 });
+    await searchInput.fill('Jaipur');
+    const cityOpt = page
+      .locator('[role="listbox"] [role="option"] button')
+      .filter({ hasText: /Jaipur/i })
+      .first();
+    await expect(cityOpt).toBeVisible({ timeout: 10_000 });
+    await cityOpt.click();
+
+    const householdGroup = page.getByRole('group', {
+      name: 'Household options',
+    });
+    await expect(householdGroup).toBeVisible({ timeout: 5_000 });
+    for (const label of [
+      'Just me',
+      'With partner',
+      'Family with kids',
+      'With parents / seniors',
+      'Kids & parents (Joint family)',
+      'Roommates / PG / Hostel',
+    ]) {
+      await expect(
+        householdGroup
+          .getByRole('button')
+          .filter({ hasText: label })
+          .first(),
+      ).toBeVisible();
+    }
+
+    const petsGroup = page.getByRole('group', { name: 'Pets at home' });
+    for (const petLabel of ['Dogs', 'Cats', 'Birds', 'Other pets']) {
+      await expect(
+        petsGroup.getByRole('button', { name: petLabel, exact: true }),
+      ).toBeVisible();
+    }
+
+    const step3Overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(step3Overflow.scrollWidth).toBeLessThanOrEqual(
+      step3Overflow.innerWidth + 1,
+    );
+
+    await householdGroup
+      .getByRole('button', { name: /Kids & parents \(Joint family\)/i })
+      .click();
+    await petsGroup.getByRole('button', { name: 'Dogs', exact: true }).click();
+    await petsGroup.getByRole('button', { name: 'Birds', exact: true }).click();
+
+    const setupRespPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/setup') &&
+        res.request().method() === 'PUT',
+    );
+    await page.getByRole('button', { name: 'Start my assistant' }).click();
+    expect((await setupRespPromise).status()).toBe(200);
+
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    await navigateToView(page, isMobile, /Household|My Setup/);
+    await expect(page.locator('#setup-living')).toHaveValue('kids_and_parents');
+    const viewPetsGroup = page.getByRole('group', { name: 'Pets at home' });
+    await expect(
+      viewPetsGroup.getByRole('button', { name: 'Dogs', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      viewPetsGroup.getByRole('button', { name: 'Birds', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    await page.getByRole('tab', { name: 'Home & Gear' }).click();
+    await page
+      .getByRole('button', { name: /Desert \/ Evaporative Air Cooler/i })
+      .click();
+    await page
+      .getByRole('button', { name: /Incense \/ Mosquito Coils/i })
+      .click();
+
+    const saveSetupPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/setup') &&
+        res.request().method() === 'PUT',
+    );
+    const refreshPlanPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await page
+      .getByRole('button', { name: 'Save setup & refresh plan' })
+      .click();
+    expect((await saveSetupPromise).status()).toBe(200);
+    expect((await refreshPlanPromise).status()).toBe(200);
+
+    await navigateToView(page, isMobile, 'Places');
+    const placeSearch = page.locator('#place-autocomplete');
+    await placeSearch.fill('Jaipur');
+    const placeOpt = page
+      .locator('[role="listbox"] [role="option"] button')
+      .filter({ hasText: /Jaipur/i })
+      .first();
+    await expect(placeOpt).toBeVisible({ timeout: 10_000 });
+    await placeOpt.click();
+
+    await page.locator('#place-label').fill('Central Park');
+    await page.locator('#place-category').selectOption('park');
+
+    const savePlacePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/places') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save place' }).click();
+    expect((await savePlacePromise).status()).toBe(200);
+    await expect(page.getByText('Central Park').first()).toBeVisible();
+
+    await page.reload();
+    await navigateToView(page, isMobile, /Household|My Setup/);
+    await expect(page.locator('#setup-living')).toHaveValue(
+      'kids_and_parents',
+      { timeout: 20_000 },
+    );
+    await expect(
+      page
+        .getByRole('group', { name: 'Pets at home' })
+        .getByRole('button', { name: 'Dogs', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('tab', { name: 'Home & Gear' }).click();
+    await expect(
+      page.getByRole('button', { name: /Desert \/ Evaporative Air Cooler/i }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      page.getByRole('button', { name: /Incense \/ Mosquito Coils/i }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    await navigateToView(page, isMobile, 'Places');
+    await expect(page.getByText('Central Park').first()).toBeVisible({
+      timeout: 15_000,
+    });
+
+    const finalOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(finalOverflow.scrollWidth).toBeLessThanOrEqual(
+      finalOverflow.innerWidth + 1,
+    );
+
+    assertNoErrors(monitors);
+  });
 });
