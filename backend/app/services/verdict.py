@@ -50,19 +50,43 @@ def _build_gear_tip(
     """Build a concise gear and safety tip tailored to saved UserSetup."""
     indoor = set(setup.home_gear.indoor_devices) if setup else set()
     personal = set(setup.home_gear.personal_gear) if setup else set()
+    sources = set(setup.home_gear.heating_cooking) if setup else set()
+    pets = set(setup.lifestyle.pets) if setup else set()
     custom = setup.home_gear.custom_items if setup else []
 
     has_hepa = "hepa_purifier" in indoor or "ac_pm25_filter" in indoor
+    has_cooler = "desert_air_cooler" in indoor
+    has_coils = "incense_mosquito_coil" in sources
     has_n95 = "n95_ffp2_mask" in personal or "n99_respirator" in personal
     has_helmet = "two_wheeler_helmet" in personal
 
     if activity == "open_windows":
         if naqi > 150:
+            if has_cooler:
+                return (
+                    "Keep windows closed and pause desert coolers during smog spikes "
+                    "or pair with HEPA filtration, since coolers draw outdoor air in."
+                )
+            if "bird" in pets:
+                return (
+                    "Keep windows sealed and keep bird cages well away from windows, "
+                    "kitchen fumes, and burning incense or coils."
+                )
+            if has_coils:
+                return (
+                    "Keep windows sealed and skip incense or mosquito coils tonight "
+                    "to avoid trapping fine smoke inside bedrooms."
+                )
             if has_hepa:
                 return "Keep windows sealed and run your HEPA purifier on medium-high."
             return (
                 "Keep windows closed; an ozone-free HEPA purifier or Corsi-Rosenthal "
                 "fan helps indoors."
+            )
+        if "bird" in pets:
+            return (
+                "Ventilate briefly during midday hours while keeping bird cages away "
+                "from open drafts, kitchen smoke, and incense."
             )
         if custom:
             return f"Keep indoor air fresh; {custom[0]} is ready if dust rises."
@@ -113,11 +137,23 @@ def _build_gear_tip(
 
     # evening_walk
     if naqi > 200:
+        if "dog" in pets:
+            return (
+                "For dog walks, keep outings short during the cleanest midday window, "
+                "wear a fitted N95, and wipe paws afterward."
+            )
         if has_n95:
             return "Wear your fitted N95/FFP2 mask if you must step out briefly."
         return "Wear a well-fitted N95/FFP2 mask outdoors; skip cloth masks."
-    if naqi > 100 and (has_high_risk or has_n95):
+    if naqi > 100 and (has_high_risk or has_n95 or "dog" in pets):
+        if "dog" in pets:
+            return (
+                "Take a shorter dog walk in quieter, tree-lined lanes during the "
+                "cleanest hours and consider an N95 if sensitive."
+            )
         return "Wear a fitted N95/FFP2 mask and stick to quieter, tree-lined lanes."
+    if "dog" in pets:
+        return "Comfortable conditions for a dog walk; stick to calmer, green lanes."
     return "Comfortable conditions for a walk; layer up if evening air cools."
 
 

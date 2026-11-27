@@ -300,7 +300,7 @@ def evaluate_safety_flags(
 
 
 _HIGH_RISK_CONDITIONS = {"asthma", "copd", "heart_condition", "pregnancy"}
-_SENSITIVE_CONDITIONS = {"allergies_sinusitis", "migraines"}
+_SENSITIVE_CONDITIONS = {"allergies_sinusitis", "migraines", "sensitive_eyes"}
 _CO_GEAR_SOURCES = {"angithi_charcoal", "wood_stove"}
 
 
@@ -309,12 +309,18 @@ def _evaluate_member_alert(
     member: HouseholdMember,
     naqi_index: int,
     weather: WeatherSnapshot,
+    living_setup: str = "alone",
 ) -> MemberAlert:
     """Compute deterministic protection status and guidance for one member."""
     has_high_risk_cond = any(c in _HIGH_RISK_CONDITIONS for c in member.conditions)
     has_sensitive_cond = any(c in _SENSITIVE_CONDITIONS for c in member.conditions)
-    is_infant = member.age_group == "infant"
-    is_senior = member.age_group == "senior"
+    has_sensitive_eyes = "sensitive_eyes" in member.conditions
+    is_infant = member.age_group == "infant" or member.daily_role == "infant_toddler"
+    is_senior = (
+        member.age_group == "senior"
+        or member.relationship == "elderly"
+        or (living_setup == "kids_and_parents" and member.relationship == "parent")
+    )
     is_child = member.age_group == "child"
     is_outdoor_worker = member.daily_role == "outdoor_worker"
 
@@ -376,6 +382,13 @@ def _evaluate_member_alert(
         status = "caution"
         guidance = "Cold weather alert: layer warmly and avoid early-morning chill."
 
+    if has_sensitive_eyes and naqi_index >= 101:
+        eye_note = (
+            " Wear protective eyewear, use lubricating drops, or rinse eyes "
+            "after outdoor haze exposure."
+        )
+        guidance = f"{guidance}{eye_note}"
+
     return MemberAlert(
         member_name=member.name,
         relationship=member.relationship,
@@ -410,6 +423,7 @@ def evaluate_household_alerts(
             member=member,
             naqi_index=naqi_index,
             weather=weather,
+            living_setup=setup.lifestyle.living_setup,
         )
         for member in setup.members
     ]
@@ -476,6 +490,17 @@ def apply_setup_safety_overrides(
         if helmet_note not in myth_flags:
             myth_flags.append(helmet_note)
 
+    has_auto_rickshaw = setup.lifestyle.commute_mode == "auto_rickshaw" or any(
+        m.commute_mode == "auto_rickshaw" for m in setup.members
+    )
+    if has_auto_rickshaw and naqi_index > 200:
+        auto_note = (
+            "Open auto-rickshaws pull roadside exhaust straight to riders; wear "
+            "a fitted N95/FFP2 mask and avoid peak traffic corridors."
+        )
+        if auto_note not in myth_flags:
+            myth_flags.append(auto_note)
+
     return safety.model_copy(
         update={
             "co_heating_warning": co_warning,
@@ -484,6 +509,144 @@ def apply_setup_safety_overrides(
             "emergency_numbers": emergency_numbers,
         }
     )
+
+
+def _append_gear_insights(
+    insights: list[ProactiveInsight],
+    setup: UserSetup,
+    naqi_index: int,
+    naqi_category: str,
+) -> None:
+    """Append grounded insights for coolers, coils, masks, and indoor air gear."""
+    indoor = set(setup.home_gear.indoor_devices)
+    personal = set(setup.home_gear.personal_gear)
+    sources = set(setup.home_gear.heating_cooking)
+
+    if naqi_index >= 150 and "hepa_purifier" not in indoor:
+        insights.append(
+            ProactiveInsight(
+                category="home_gear",
+                title="Consider a bedroom HEPA purifier",
+                detail=(
+                    f"Outdoor air is at NAQI {naqi_index} ({naqi_category}). "
+                    "Running an ozone-free HEPA purifier in a closed bedroom keeps "
+                    "sleeping air much cleaner."
+                ),
+                direct_impact=(
+                    "Seven to eight hours of cleaner overnight air helps airways "
+                    "recover and reduces morning throat irritation."
+                ),
+            )
+        )
+
+    if naqi_index >= 201 and "desert_air_cooler" in indoor:
+        insights.append(
+            ProactiveInsight(
+                category="home_gear",
+                title="Desert cooler draws outdoor haze indoors",
+                detail=(
+                    f"At NAQI {naqi_index} ({naqi_category}), evaporative air "
+                    "coolers pull unfiltered outdoor dust into your room. Limit run "
+                    "time during peak smog or pair with room HEPA filtration."
+                ),
+                direct_impact=(
+                    "Avoiding unfiltered outdoor intake prevents indoor PM2.5 levels "
+                    "from matching polluted street air."
+                ),
+            )
+        )
+
+    if naqi_index >= 150 and "incense_mosquito_coil" in sources:
+        insights.append(
+            ProactiveInsight(
+                category="home_gear",
+                title="Pause burning incense or mosquito coils tonight",
+                detail=(
+                    "Burning incense sticks or mosquito coils spikes fine PM2.5 in "
+                    "closed bedrooms. Switch to a liquid vaporizer on high-smog "
+                    "nights or ventilate briefly away from sleeping areas."
+                ),
+                direct_impact=(
+                    "Removing indoor smoke eliminates concentrated soot inhalation "
+                    "while windows are sealed."
+                ),
+            )
+        )
+
+    has_n95_or_n99 = "n95_ffp2_mask" in personal or "n99_respirator" in personal
+    if naqi_index >= 201 and "cloth_surgical_mask" in personal and not has_n95_or_n99:
+        insights.append(
+            ProactiveInsight(
+                category="home_gear",
+                title="Upgrade to a fitted N95 on high-pollution days",
+                detail=(
+                    f"Air is {naqi_category} (NAQI {naqi_index}). Cloth and surgical "
+                    "masks leave gaps and do not filter fine PM2.5 dust — keep a "
+                    "well-fitted N95/FFP2 mask handy for errands."
+                ),
+                direct_impact=(
+                    "A snug N95 seal blocks over 95% of fine exhaust particles that "
+                    "loose cloth masks miss."
+                ),
+            )
+        )
+
+
+def _append_pet_insights(
+    insights: list[ProactiveInsight],
+    pets: list[str],
+    naqi_index: int,
+) -> None:
+    """Append practical pet-care tips when air quality reaches NAQI 150+."""
+    if not pets or naqi_index < 150:
+        return
+    pet_set = set(pets)
+    if "bird" in pet_set:
+        insights.append(
+            ProactiveInsight(
+                category="home_gear",
+                title="Protect pet birds from outdoor smoke and fumes",
+                detail=(
+                    "Birds have highly sensitive airways. Keep cages strictly away "
+                    "from open windows, kitchen cooking smoke, and burning incense "
+                    "or mosquito coils."
+                ),
+                direct_impact=(
+                    "Clean, smoke-free room air protects birds from sudden respiratory "
+                    "distress on high-smog days."
+                ),
+            )
+        )
+    if "dog" in pet_set:
+        insights.append(
+            ProactiveInsight(
+                category="place_environment",
+                title="Keep dog walks brief in cleaner hours",
+                detail=(
+                    "Opt for shorter, gentler walks away from busy roads during the "
+                    "cleanest midday window, and wipe paws after returning indoors."
+                ),
+                direct_impact=(
+                    "Shorter low-traffic walks reduce fine dust inhalation for both "
+                    "you and your dog."
+                ),
+            )
+        )
+    if ("cat" in pet_set or "other" in pet_set) and "bird" not in pet_set:
+        insights.append(
+            ProactiveInsight(
+                category="home_gear",
+                title="Keep indoor air calm for pets",
+                detail=(
+                    "Keep litter and sleeping corners away from kitchen fumes or "
+                    "burning coils, and run a closed-room purifier when haze rises."
+                ),
+                direct_impact=(
+                    "Lowering settled dust and indoor smoke protects pets' airways "
+                    "throughout the day."
+                ),
+            )
+        )
 
 
 def build_proactive_insights(
@@ -520,82 +683,99 @@ def build_proactive_insights(
             )
         )
 
-    has_hepa = setup is not None and ("hepa_purifier" in setup.home_gear.indoor_devices)
-    if naqi_index >= 150 and not has_hepa:
-        insights.append(
-            ProactiveInsight(
-                category="home_gear",
-                title="Consider a bedroom HEPA purifier",
-                detail=(
-                    f"Outdoor air is at NAQI {naqi_index} "
-                    f"({conditions.naqi.category}). Running an ozone-free HEPA "
-                    "purifier in a closed bedroom keeps sleeping air much cleaner."
-                ),
-                direct_impact=(
-                    "Seven to eight hours of cleaner overnight air helps airways "
-                    "recover and reduces morning throat irritation."
-                ),
+    if setup is None:
+        if naqi_index >= 150:
+            insights.append(
+                ProactiveInsight(
+                    category="home_gear",
+                    title="Consider a bedroom HEPA purifier",
+                    detail=(
+                        f"Outdoor air is at NAQI {naqi_index} "
+                        f"({conditions.naqi.category}). Running an ozone-free HEPA "
+                        "purifier in a closed bedroom keeps sleeping air much cleaner."
+                    ),
+                    direct_impact=(
+                        "Seven to eight hours of cleaner overnight air helps airways "
+                        "recover and reduces morning throat irritation."
+                    ),
+                )
             )
-        )
+        return insights
 
-    if setup is not None and naqi_index >= 201:
+    _append_gear_insights(insights, setup, naqi_index, conditions.naqi.category)
+    _append_pet_insights(insights, list(setup.lifestyle.pets), naqi_index)
+
+    if naqi_index >= 201:
         venue_places = [
-            p for p in setup.saved_places if p.category in {"gym", "school", "office"}
+            p
+            for p in setup.saved_places
+            if p.category in {"gym", "school", "office", "college_daycare", "park"}
         ]
         if venue_places:
             labels = ", ".join(p.label for p in venue_places[:2])
             insights.append(
                 ProactiveInsight(
                     category="place_environment",
-                    title=f"Check indoor air at {labels}",
+                    title=f"Check air at {labels}",
                     detail=(
                         f"Air is {conditions.naqi.category} (NAQI {naqi_index}). "
-                        f"Check whether {labels} uses HEPA filtration or move intense "
-                        "workouts to lower-pollution hours."
+                        f"Verify HEPA filtration at indoor venues like {labels} and "
+                        "shift outdoor park visits to lower-pollution hours."
                     ),
                     direct_impact=(
-                        "Deep breathing indoors without filtration draws fine dust "
-                        "further into your lungs during workouts or long shifts."
+                        "Cutting exertion or time spent in unfiltered haze lowers fine "
+                        "dust drawn deep into your lungs."
                     ),
                 )
             )
 
-    if setup is not None:
-        any_open_transit = any(m.open_to_public_transit for m in setup.members)
-        two_wheeler_member = any(m.commute_mode == "two_wheeler" for m in setup.members)
-        two_wheeler_lifestyle = setup.lifestyle.commute_mode == "two_wheeler"
-        has_two_wheeler = two_wheeler_member or two_wheeler_lifestyle
+    any_open_transit = any(m.open_to_public_transit for m in setup.members)
+    has_two_wheeler = setup.lifestyle.commute_mode == "two_wheeler" or any(
+        m.commute_mode == "two_wheeler" for m in setup.members
+    )
+    has_auto_rickshaw = setup.lifestyle.commute_mode == "auto_rickshaw" or any(
+        m.commute_mode == "auto_rickshaw" for m in setup.members
+    )
 
-        if any_open_transit and (day_type == "weekday" or naqi_index >= 101):
-            insights.append(
-                ProactiveInsight(
-                    category="commute",
-                    title="Optional enclosed-cabin commute",
-                    detail=(
-                        "If metro or AC bus works on your route today, enclosed "
-                        "transit cabins reduce direct exposure to roadside exhaust."
-                    ),
-                    direct_impact=(
-                        "Stepping out of open traffic fumes lowers inhaled PM2.5 "
-                        "and NO2 during peak commute windows."
-                    ),
-                )
+    if any_open_transit and (day_type == "weekday" or naqi_index >= 101):
+        insights.append(
+            ProactiveInsight(
+                category="commute",
+                title="Optional enclosed-cabin commute",
+                detail=(
+                    "If metro or AC bus works on your route today, enclosed "
+                    "transit cabins reduce direct exposure to roadside exhaust."
+                ),
+                direct_impact=(
+                    "Stepping out of open traffic fumes lowers inhaled PM2.5 "
+                    "and NO2 during peak commute windows."
+                ),
             )
-        elif has_two_wheeler and naqi_index >= 201:
-            insights.append(
-                ProactiveInsight(
-                    category="commute",
-                    title="Two-wheeler commute protection",
-                    detail=(
-                        "Open two-wheeler rides place you close to tailpipes; if "
-                        "metro or AC bus is convenient for longer trips it helps, "
-                        "otherwise wear a fitted N95 under your helmet."
-                    ),
-                    direct_impact=(
-                        "A sealed N95 blocks fine exhaust particles that standard "
-                        "helmet visors and cloth scarves let straight through."
-                    ),
-                )
+        )
+    elif (has_two_wheeler or has_auto_rickshaw) and naqi_index >= 201:
+        mode_label = (
+            "Auto-rickshaw & two-wheeler commute protection"
+            if has_auto_rickshaw and has_two_wheeler
+            else (
+                "Auto-rickshaw commute protection"
+                if has_auto_rickshaw
+                else "Two-wheeler commute protection"
             )
+        )
+        insights.append(
+            ProactiveInsight(
+                category="commute",
+                title=mode_label,
+                detail=(
+                    "Open road rides place you close to traffic exhaust; avoid "
+                    "peak-congestion corridors where possible and wear a fitted "
+                    "N95/FFP2 mask."
+                ),
+                direct_impact=(
+                    "A sealed N95 blocks fine exhaust particles along congested roads "
+                    "and reduces sudden throat irritation."
+                ),
+            )
+        )
 
     return insights
