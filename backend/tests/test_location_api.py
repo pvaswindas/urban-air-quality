@@ -89,6 +89,60 @@ async def test_location_forward_search_returns_candidates() -> None:
 
 
 @respx.mock
+async def test_location_forward_search_deduplicates_and_validates_min_length() -> None:
+    """Verify /api/v1/locations/search rejects 1-char queries and deduplicates."""
+    respx.get(OPEN_METEO_GEOCODE_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "name": "Kochi",
+                        "admin2": "Ernakulam",
+                        "admin1": "Kerala",
+                        "country": "India",
+                        "latitude": 9.9312,
+                        "longitude": 76.2673,
+                    },
+                    {
+                        "name": "Kochi",
+                        "admin2": "Ernakulam District",
+                        "admin1": "Kerala",
+                        "country": "India",
+                        "latitude": 9.9399,
+                        "longitude": 76.2602,
+                    },
+                    {
+                        "name": "Kochi",
+                        "admin1": "Kochi",
+                        "country": "Japan",
+                        "latitude": 33.5597,
+                        "longitude": 133.5311,
+                    },
+                ]
+            },
+        )
+    )
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        short_resp = await client.get("/api/v1/locations/search", params={"q": "K"})
+        assert short_resp.status_code == 422
+
+        resp = await client.get(
+            "/api/v1/locations/search",
+            params={"q": "Kochi", "limit": 6},
+        )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 2
+    assert data[0]["name"] == "Kochi"
+    assert data[0]["admin1"] == "Kerala"
+    assert data[1]["country"] == "Japan"
+
+
+@respx.mock
 async def test_reverse_geocode_success_and_fallback_on_error() -> None:
     """Verify Nominatim reverse geocoding and clean fallback on HTTP error."""
     respx.get(NOMINATIM_REVERSE_URL).mock(
