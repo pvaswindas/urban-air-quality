@@ -15,6 +15,7 @@ import type {
   LivingSetupType,
   LocationCandidate,
   PersonaType,
+  PetType,
   RelationshipType,
   SavedPlace,
   UserSetup,
@@ -53,6 +54,7 @@ type AudienceOptionId =
   | 'partner'
   | 'family_kids'
   | 'parents_seniors'
+  | 'kids_and_parents'
   | 'roommates';
 
 const AUDIENCE_OPTIONS: readonly {
@@ -86,11 +88,27 @@ const AUDIENCE_OPTIONS: readonly {
     livingSetup: 'with_elderly',
   },
   {
+    id: 'kids_and_parents',
+    label: 'Kids & parents (Joint family)',
+    description: 'Balances child, senior, and working routines together',
+    livingSetup: 'kids_and_parents',
+  },
+  {
     id: 'roommates',
-    label: 'Roommates',
+    label: 'Roommates / PG / Hostel',
     description: 'Practical shared-space ventilation and commute advice',
     livingSetup: 'roommates',
   },
+];
+
+const PET_OPTIONS: readonly {
+  value: PetType;
+  label: string;
+}[] = [
+  { value: 'dog', label: 'Dogs' },
+  { value: 'cat', label: 'Cats' },
+  { value: 'bird', label: 'Birds' },
+  { value: 'other', label: 'Other pets' },
 ];
 
 const QUICK_CONDITIONS: readonly {
@@ -100,6 +118,7 @@ const QUICK_CONDITIONS: readonly {
   { value: 'none', label: 'None' },
   { value: 'asthma', label: 'Asthma' },
   { value: 'allergies_sinusitis', label: 'Allergies / Sinusitis' },
+  { value: 'sensitive_eyes', label: 'Dry / Sensitive eyes' },
   { value: 'heart_condition', label: 'Heart condition' },
   { value: 'pregnancy', label: 'Pregnancy' },
   { value: 'copd', label: 'COPD' },
@@ -128,6 +147,7 @@ function inferPersona(
   }
   if (
     livingSetup === 'with_kids' ||
+    livingSetup === 'kids_and_parents' ||
     members.some((m) => m.age_group === 'child' || m.age_group === 'infant')
   ) {
     return 'child';
@@ -164,6 +184,7 @@ export function WelcomeFlow({
 
   // Step 3 adaptive household & routine state
   const [audience, setAudience] = useState<AudienceOptionId>('just_me');
+  const [selectedPets, setSelectedPets] = useState<PetType[]>([]);
   const [members, setMembers] = useState<HouseholdMember[]>([]);
   const [memberName, setMemberName] = useState<string>('');
   const [memberRel, setMemberRel] = useState<RelationshipType>('child');
@@ -264,6 +285,12 @@ export function WelcomeFlow({
     });
   };
 
+  const togglePet = (pet: PetType): void => {
+    setSelectedPets((prev) =>
+      prev.includes(pet) ? prev.filter((item) => item !== pet) : [...prev, pet],
+    );
+  };
+
   const handleAddMember = (): void => {
     const trimmed = memberName.trim();
     if (trimmed === '' || members.length >= 12) {
@@ -317,6 +344,7 @@ export function WelcomeFlow({
       },
       lifestyle: {
         living_setup: livingSetup,
+        pets: skipHousehold ? [] : selectedPets,
         work_mode: 'office',
         commute_mode: skipHousehold ? 'none' : commuteMode,
         wake_time: '07:00',
@@ -386,7 +414,7 @@ export function WelcomeFlow({
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-flow-title"
-      className="fixed inset-0 z-50 overflow-y-auto bg-slate-950 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-teal-500/15 via-slate-950 to-slate-950 px-4 py-6 text-slate-100 sm:flex sm:items-center sm:justify-center sm:px-6"
+      className="fixed inset-0 z-50 overflow-x-hidden overflow-y-auto bg-slate-950 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-teal-500/15 via-slate-950 to-slate-950 px-4 py-6 text-slate-100 sm:flex sm:items-center sm:justify-center sm:px-6"
     >
       <div className="mx-auto w-full max-w-lg rounded-3xl border border-white/[0.08] bg-slate-900/75 p-6 shadow-2xl backdrop-blur-xl sm:p-8">
         <div className="flex items-center justify-between gap-3">
@@ -588,6 +616,36 @@ export function WelcomeFlow({
               })}
             </div>
 
+            <div className="space-y-2 rounded-2xl border border-white/10 bg-slate-950/50 px-3.5 py-3">
+              <span className="block text-xs font-medium text-slate-300">
+                Pets at home (optional)
+              </span>
+              <div
+                role="group"
+                aria-label="Pets at home"
+                className="flex flex-wrap gap-2"
+              >
+                {PET_OPTIONS.map((pet) => {
+                  const active = selectedPets.includes(pet.value);
+                  return (
+                    <button
+                      key={pet.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => togglePet(pet.value)}
+                      className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
+                        active
+                          ? 'border-teal-400 bg-teal-400/20 text-teal-200'
+                          : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      {pet.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {audience !== 'just_me' && (
               <div className="space-y-4 rounded-2xl border border-white/10 bg-slate-950/60 p-4">
                 <div className="space-y-2">
@@ -736,6 +794,9 @@ export function WelcomeFlow({
                     >
                       <option value="none">None / minimal</option>
                       <option value="two_wheeler">Two-wheeler</option>
+                      <option value="auto_rickshaw">
+                        Auto-rickshaw / Open-air cab
+                      </option>
                       <option value="car_ac">Car (AC)</option>
                       <option value="public_transit">Public transit</option>
                       <option value="walk_cycle">Walk / cycle</option>

@@ -28,6 +28,7 @@ import type {
   MemberRoutine,
   MemoryResponse,
   PersonalGearType,
+  PetType,
   RelationshipType,
   RoutineDayType,
   SavedPlace,
@@ -58,6 +59,8 @@ const INDOOR_DEVICE_OPTIONS: readonly {
 }[] = [
   { value: 'hepa_purifier', label: 'HEPA Air Purifier' },
   { value: 'ac_pm25_filter', label: 'AC with PM2.5 Filter' },
+  { value: 'standard_split_ac', label: 'Standard Split AC (no PM2.5 filter)' },
+  { value: 'desert_air_cooler', label: 'Desert / Evaporative Air Cooler' },
   { value: 'kitchen_chimney_exhaust', label: 'Kitchen Chimney / Exhaust' },
   { value: 'cross_ventilation', label: 'Cross-Ventilation' },
   { value: 'humidifier', label: 'Humidifier' },
@@ -71,6 +74,7 @@ const PERSONAL_GEAR_OPTIONS: readonly {
 }[] = [
   { value: 'n95_ffp2_mask', label: 'N95 / FFP2 Mask' },
   { value: 'n99_respirator', label: 'N99 Respirator' },
+  { value: 'cloth_surgical_mask', label: 'Cloth / Surgical Mask' },
   { value: 'car_hepa_filter', label: 'Car Cabin HEPA Filter' },
   { value: 'two_wheeler_helmet', label: 'Two-Wheeler Helmet' },
 ];
@@ -85,6 +89,7 @@ const HEATING_COOKING_OPTIONS: readonly {
   { value: 'gas_geyser', label: 'Gas Geyser' },
   { value: 'angithi_charcoal', label: 'Charcoal Angithi' },
   { value: 'wood_stove', label: 'Wood Stove' },
+  { value: 'incense_mosquito_coil', label: 'Incense / Mosquito Coils' },
 ];
 
 const CONDITION_OPTIONS: readonly {
@@ -95,9 +100,20 @@ const CONDITION_OPTIONS: readonly {
   { value: 'asthma', label: 'Asthma' },
   { value: 'copd', label: 'COPD' },
   { value: 'allergies_sinusitis', label: 'Allergies / Sinusitis' },
+  { value: 'sensitive_eyes', label: 'Dry / Sensitive eyes (or contacts)' },
   { value: 'heart_condition', label: 'Heart condition' },
   { value: 'pregnancy', label: 'Pregnancy' },
   { value: 'migraines', label: 'Migraines' },
+];
+
+const PET_OPTIONS: readonly {
+  value: PetType;
+  label: string;
+}[] = [
+  { value: 'dog', label: 'Dogs' },
+  { value: 'cat', label: 'Cats' },
+  { value: 'bird', label: 'Birds' },
+  { value: 'other', label: 'Other pets' },
 ];
 
 const LANGUAGES: readonly LanguageType[] = ['en', 'hi', 'hinglish'];
@@ -119,6 +135,7 @@ function createEmptySetup(
     },
     lifestyle: {
       living_setup: 'alone',
+      pets: [],
       work_mode: 'office',
       commute_mode: 'none',
       wake_time: '07:00',
@@ -415,6 +432,20 @@ export function HouseholdView({
     });
   };
 
+  const togglePet = (pet: PetType): void => {
+    setDraft((prev) => {
+      const current = prev.lifestyle.pets ?? [];
+      const exists = current.includes(pet);
+      return {
+        ...prev,
+        lifestyle: {
+          ...prev.lifestyle,
+          pets: exists ? current.filter((p) => p !== pet) : [...current, pet],
+        },
+      };
+    });
+  };
+
   const handleAddCustomGear = (): void => {
     const trimmed = customGearInput.trim();
     if (
@@ -612,8 +643,43 @@ export function HouseholdView({
                   <option value="family">Family / partner</option>
                   <option value="with_kids">With kids</option>
                   <option value="with_elderly">With parents / seniors</option>
-                  <option value="roommates">Roommates</option>
+                  <option value="kids_and_parents">
+                    Kids &amp; parents (Joint family)
+                  </option>
+                  <option value="roommates">Roommates / PG / Hostel</option>
                 </select>
+              </div>
+
+              <div>
+                <span className="block text-xs font-medium text-slate-300">
+                  Pets at home (optional)
+                </span>
+                <div
+                  role="group"
+                  aria-label="Pets at home"
+                  className="mt-2 flex flex-wrap gap-2"
+                >
+                  {PET_OPTIONS.map((pet) => {
+                    const active = (draft.lifestyle.pets ?? []).includes(
+                      pet.value,
+                    );
+                    return (
+                      <button
+                        key={pet.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => togglePet(pet.value)}
+                        className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-medium transition ${
+                          active
+                            ? 'border-teal-400 bg-teal-400/20 text-teal-200'
+                            : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25'
+                        }`}
+                      >
+                        {pet.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {draft.members.length > 0 && (
@@ -672,6 +738,9 @@ export function HouseholdView({
                               >
                                 <option value="none">None / minimal</option>
                                 <option value="two_wheeler">Two-wheeler</option>
+                                <option value="auto_rickshaw">
+                                  Auto-rickshaw / Open-air cab
+                                </option>
                                 <option value="car_ac">Car (AC)</option>
                                 <option value="public_transit">
                                   Public transit
@@ -951,6 +1020,9 @@ export function HouseholdView({
                       >
                         <option value="office_commuter">Office commuter</option>
                         <option value="school_student">School student</option>
+                        <option value="infant_toddler">
+                          Infant / Toddler (Home or Daycare)
+                        </option>
                         <option value="wfh">Work from home</option>
                         <option value="outdoor_worker">Outdoor worker</option>
                         <option value="runner_athlete">Runner / athlete</option>
@@ -975,6 +1047,9 @@ export function HouseholdView({
                       >
                         <option value="none">None / minimal</option>
                         <option value="two_wheeler">Two-wheeler</option>
+                        <option value="auto_rickshaw">
+                          Auto-rickshaw / Open-air cab
+                        </option>
                         <option value="car_ac">Car (AC)</option>
                         <option value="public_transit">Public transit</option>
                         <option value="school_bus">School bus</option>
@@ -1093,7 +1168,7 @@ export function HouseholdView({
 
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Heating &amp; cooking
+                  Indoor Sources, Cooking &amp; Heating
                 </h3>
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {HEATING_COOKING_OPTIONS.map((item) => {
@@ -1223,6 +1298,9 @@ export function HouseholdView({
                   >
                     <option value="none">None / minimal</option>
                     <option value="two_wheeler">Two-wheeler</option>
+                    <option value="auto_rickshaw">
+                      Auto-rickshaw / Open-air cab
+                    </option>
                     <option value="car_ac">Car (AC)</option>
                     <option value="public_transit">Public transit</option>
                     <option value="walk_cycle">Walk / cycle</option>
