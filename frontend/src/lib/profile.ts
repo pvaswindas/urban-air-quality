@@ -9,13 +9,6 @@ import type { UserProfile } from '../types/profile';
 const PROFILE_STORAGE_KEY = 'vayusaathi.profile.v1';
 const USER_ID_STORAGE_KEY = 'vayusaathi.user_id.v1';
 
-export const DEFAULT_SAVED_CITIES: readonly string[] = [
-  'Delhi',
-  'Shimla',
-  'Kozhikode',
-  'Bengaluru',
-];
-
 export const SUGGESTED_ACTIVITIES: readonly string[] = [
   'Morning run',
   'Office commute',
@@ -48,13 +41,14 @@ export const LANGUAGE_LABELS: Record<LanguageType, string> = {
 };
 
 /**
- * Returns a fresh default UserProfile.
+ * Returns a fresh default UserProfile without any hardcoded city fallback.
  */
 export function getDefaultProfile(): UserProfile {
   return {
     displayName: '',
-    homeCity: 'Delhi',
-    savedCities: [...DEFAULT_SAVED_CITIES],
+    homeCity: '',
+    onboardingCompleted: false,
+    savedCities: [],
     persona: 'general',
     activities: ['Office commute', 'Evening walk'],
     indoorHeating: 'none',
@@ -78,19 +72,33 @@ export function loadSavedProfile(): UserProfile | null {
     }
     const defaults = getDefaultProfile();
     const record = parsed as Partial<UserProfile>;
+    const homeCity =
+      typeof record.homeCity === 'string' ? record.homeCity.trim() : '';
+    const hasCompleted =
+      record.onboardingCompleted === true || homeCity !== '';
+    if (!hasCompleted || homeCity === '') {
+      return null;
+    }
     return {
       displayName:
         typeof record.displayName === 'string'
           ? record.displayName
           : defaults.displayName,
-      homeCity:
-        typeof record.homeCity === 'string' && record.homeCity.trim() !== ''
-          ? record.homeCity
-          : defaults.homeCity,
-      savedCities:
-        Array.isArray(record.savedCities) && record.savedCities.length > 0
-          ? record.savedCities.filter((c): c is string => typeof c === 'string')
-          : defaults.savedCities,
+      homeCity,
+      homeLat:
+        typeof record.homeLat === 'number' && Number.isFinite(record.homeLat)
+          ? record.homeLat
+          : undefined,
+      homeLon:
+        typeof record.homeLon === 'number' && Number.isFinite(record.homeLon)
+          ? record.homeLon
+          : undefined,
+      homeAdmin1:
+        typeof record.homeAdmin1 === 'string' ? record.homeAdmin1 : null,
+      onboardingCompleted: true,
+      savedCities: Array.isArray(record.savedCities)
+        ? record.savedCities.filter((c): c is string => typeof c === 'string')
+        : [],
       persona: record.persona ?? defaults.persona,
       activities: Array.isArray(record.activities)
         ? record.activities
@@ -114,7 +122,14 @@ export function loadSavedProfile(): UserProfile | null {
  */
 export function saveProfile(profile: UserProfile): void {
   try {
-    window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+    window.localStorage.setItem(
+      PROFILE_STORAGE_KEY,
+      JSON.stringify({
+        ...profile,
+        onboardingCompleted:
+          profile.onboardingCompleted ?? profile.homeCity.trim() !== '',
+      }),
+    );
   } catch {
     // Ignore storage quota or privacy-mode errors gracefully.
   }
