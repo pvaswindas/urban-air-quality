@@ -15,10 +15,12 @@ from app.schemas.account import (
     TimelineResponse,
     UserSetup,
 )
+from app.schemas.assistant import SavedAssistantPlan
 from app.services.memory_store import (
     InvalidUserIdError,
     MemoryStore,
     PlaceNotFoundError,
+    SavedPlanNotFoundError,
     TooManyPlacesError,
     get_memory_store,
     validate_user_id,
@@ -226,3 +228,41 @@ async def get_account_timeline(
         current_lon=current_lon,
         current_naqi=current_naqi,
     )
+
+
+@router.get("/account/saved-plans", response_model=list[SavedAssistantPlan])
+async def get_saved_assistant_plans(
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    store: Annotated[MemoryStore, Depends(_get_store)],
+) -> list[SavedAssistantPlan]:
+    """Return all saved assistant plan adjustments for the current actor."""
+    return await store.get_saved_plans(actor.user_id)
+
+
+@router.post("/account/saved-plans", response_model=list[SavedAssistantPlan])
+async def post_saved_assistant_plan(
+    payload: SavedAssistantPlan,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    store: Annotated[MemoryStore, Depends(_get_store)],
+) -> list[SavedAssistantPlan]:
+    """Persist an assistant plan card (max 12) for the current actor."""
+    return await store.add_saved_plan(actor.user_id, payload)
+
+
+@router.delete(
+    "/account/saved-plans/{plan_id}",
+    response_model=list[SavedAssistantPlan],
+)
+async def delete_saved_assistant_plan(
+    plan_id: str,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    store: Annotated[MemoryStore, Depends(_get_store)],
+) -> list[SavedAssistantPlan]:
+    """Delete a saved assistant plan card by ID."""
+    try:
+        return await store.delete_saved_plan(actor.user_id, plan_id)
+    except SavedPlanNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
