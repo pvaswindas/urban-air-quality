@@ -467,7 +467,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await page.locator('#member-name').fill('Kabir');
     await page.getByRole('button', { name: 'Asthma', exact: true }).click();
     await page.getByRole('button', { name: '+ Add member' }).click();
-    await expect(page.getByText('Kabir')).toBeVisible();
+    await expect(page.getByText('Kabir').first()).toBeVisible();
 
     await page.getByRole('tab', { name: 'Home & Gear' }).click();
     await page.getByRole('button', { name: /HEPA Air Purifier/i }).click();
@@ -518,7 +518,9 @@ test.describe('VayuSaathi live E2E journeys', () => {
     expect(bodyText).not.toContain('deterministic-fallback');
 
     await navigateToView(page, isMobile, 'Household');
-    await expect(page.getByText(/Kabir/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Kabir/).first()).toBeVisible({
+      timeout: 10_000,
+    });
     await page.getByRole('tab', { name: 'Home & Gear' }).click();
     await expect(page.getByText('Bedroom Dyson')).toBeVisible();
     await page.getByRole('tab', { name: 'Lifestyle & Activities' }).click();
@@ -1044,6 +1046,133 @@ test.describe('VayuSaathi live E2E journeys', () => {
         .locator('section[aria-labelledby="household-protection-heading"]')
         .getByText('Ananya'),
     ).toBeVisible();
+
+    assertNoErrors(monitors);
+  });
+
+  test('19. Per-member commute and weekday routine persist across reload', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await completeOnboardingViaGuest(page, 'Pune');
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    await navigateToView(page, isMobile, 'My Setup');
+    await page.getByRole('button', { name: 'Add family member' }).click();
+    await page.locator('#member-name').fill('Riya');
+    await page.locator('#member-commute').selectOption('school_bus');
+    await page.getByRole('button', { name: 'Asthma', exact: true }).click();
+    await page.getByRole('button', { name: '+ Add member' }).click();
+
+    await page.getByRole('button', { name: '+ Add routine for Riya' }).click();
+    await page.locator('input[placeholder="e.g. After-school play"]').fill('After-school play');
+    await page.locator('select:has(option[value="weekday"])').last().selectOption('weekday');
+    await page.locator('input[type="time"]').first().fill('16:00');
+    await page.getByRole('button', { name: 'Save routine' }).click();
+    await expect(page.getByText('After-school play')).toBeVisible();
+
+    const putPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/setup') &&
+        res.request().method() === 'PUT',
+    );
+    const planPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await page
+      .getByRole('button', { name: 'Save setup & refresh plan' })
+      .click();
+    expect((await putPromise).status()).toBe(200);
+    expect((await planPromise).status()).toBe(200);
+
+    await page.reload();
+    await expect(
+      page.getByRole('heading', { name: 'Household', exact: true }),
+    ).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByText('After-school play')).toBeVisible({
+      timeout: 15_000,
+    });
+    const savedSelectVal = await page
+      .locator('select:has(option[value="school_bus"])')
+      .first()
+      .inputValue();
+    expect(savedSelectVal).toBe('school_bus');
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+    assertNoErrors(monitors);
+  });
+
+  test('20. Day Plan renders Today vs Tomorrow outlook, Weekday/Weekend toggle, and Direct Impact', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await completeOnboardingViaGuest(page, 'Noida');
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    await navigateToView(page, isMobile, 'Day Plan');
+    await expect(
+      page.getByRole('heading', { name: 'Today vs. Tomorrow' }),
+    ).toBeVisible({ timeout: 15_000 });
+
+    const outlookSection = page.locator(
+      'section[aria-labelledby="tomorrow-outlook-heading"]',
+    );
+    const outlookText = await outlookSection.innerText();
+    expect(outlookText).toMatch(/\b(AM|PM)\b/);
+    expect(outlookText).not.toMatch(/\b202\d-\d{2}-\d{2}T/);
+
+    await expect(page.getByText(/Direct impact:/i).first()).toBeVisible();
+
+    const dayToggleGroup = page.getByRole('group', {
+      name: 'Schedule day type',
+    });
+    const weekdayBtn = dayToggleGroup.getByRole('button', { name: 'Weekday' });
+    const weekendBtn = dayToggleGroup.getByRole('button', { name: 'Weekend' });
+    const isWeekdayActive =
+      (await weekdayBtn.getAttribute('aria-pressed')) === 'true';
+    const nextBtn = isWeekdayActive ? weekendBtn : weekdayBtn;
+    const prevBtn = isWeekdayActive ? weekdayBtn : weekendBtn;
+
+    const switchPlan1 = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await nextBtn.click();
+    expect((await switchPlan1).status()).toBe(200);
+
+    const switchPlan2 = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await prevBtn.click();
+    expect((await switchPlan2).status()).toBe(200);
+
+    const bodyText = await page.locator('body').innerText();
+    expect(bodyText).not.toMatch(/\b202\d-\d{2}-\d{2}T/);
+    expect(bodyText).not.toContain('gemini-');
+    expect(bodyText).not.toContain('Firestore');
+    expect(bodyText).not.toContain('Local Memory');
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
 
     assertNoErrors(monitors);
   });
