@@ -25,6 +25,7 @@ IndoorHeatingType = Literal[
 
 LanguageType = Literal["en", "hi", "hinglish"]
 RiskLevelType = Literal["low", "moderate", "high", "severe"]
+PlanDayType = Literal["weekday", "weekend"]
 
 
 class PlanRequest(BaseModel):
@@ -39,6 +40,8 @@ class PlanRequest(BaseModel):
         indoor_heating: Primary indoor heating or water-heating appliance.
         has_air_purifier: Whether the household has an ozone-free HEPA purifier.
         language: Preferred output language for user-facing text.
+        user_id: Optional user identifier for memory/setup lookup.
+        day_type: Optional schedule context ('weekday' or 'weekend').
     """
 
     city: str | None = None
@@ -50,6 +53,7 @@ class PlanRequest(BaseModel):
     has_air_purifier: bool = False
     language: LanguageType = "en"
     user_id: str | None = None
+    day_type: PlanDayType | None = None
 
     @model_validator(mode="after")
     def validate_location_input(self) -> "PlanRequest":
@@ -80,6 +84,8 @@ class RoutineBlock(BaseModel):
         action: Specific, actionable safety instruction.
         mask_required: Whether a fitted N95/FFP2 mask is required.
         why_it_matters: Optional plain-English cause-and-effect explanation.
+        member_name: Optional household member name when tied to a member routine.
+        trade_off: Optional realistic compromise when skipping is impractical.
     """
 
     time_label: str
@@ -88,6 +94,32 @@ class RoutineBlock(BaseModel):
     action: str
     mask_required: bool
     why_it_matters: str | None = None
+    member_name: str | None = None
+    trade_off: str | None = None
+
+
+ProactiveCategoryType = Literal[
+    "tomorrow_heads_up",
+    "home_gear",
+    "place_environment",
+    "commute",
+]
+
+
+class ProactiveInsight(BaseModel):
+    """Proactive, non-preachy suggestion grounded in outlook, places, and gear.
+
+    Attributes:
+        category: Insight category identifier.
+        title: Concise plain-English heading.
+        detail: Actionable suggestion tailored to the user's context.
+        direct_impact: Concrete explanation of how acting on it helps health.
+    """
+
+    category: ProactiveCategoryType
+    title: str
+    detail: str
+    direct_impact: str
 
 
 MemberAlertStatus = Literal["safe", "caution", "mask_needed", "stay_indoors"]
@@ -149,6 +181,8 @@ class PlanResponse(BaseModel):
     myth_busters: list[str]
     emergency_triggers: list[str]
     member_alerts: list[MemberAlert] = Field(default_factory=list)
+    proactive_insights: list[ProactiveInsight] = Field(default_factory=list)
+    day_type: PlanDayType = "weekday"
     model_used: str
     is_ai_fallback: bool
     disclaimer: str

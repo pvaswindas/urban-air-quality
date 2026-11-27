@@ -129,6 +129,26 @@ class HourlyWindow(BaseModel):
     hourly_pm25_24h: list[HourlyPm25Point]
 
 
+class TomorrowOutlook(BaseModel):
+    """Today vs. tomorrow air quality comparison from 48-hour forecast.
+
+    Attributes:
+        avg_naqi: Expected mean CPCB NAQI across tomorrow's 24-hour window.
+        peak_naqi: Expected peak CPCB NAQI during tomorrow.
+        peak_time: 12-hour formatted time of tomorrow's peak pollution.
+        best_window: 12-hour formatted cleanest 2-hour window tomorrow.
+        comparison: Relative air quality trend compared with today.
+        summary: Plain-English one-sentence outlook comparing tomorrow vs. today.
+    """
+
+    avg_naqi: int = Field(ge=0, le=500)
+    peak_naqi: int = Field(ge=0, le=500)
+    peak_time: str
+    best_window: str
+    comparison: Literal["better", "similar", "worse"]
+    summary: str
+
+
 class SafetyFlags(BaseModel):
     """Deterministic, evidence-backed health and safety flags.
 
@@ -169,6 +189,7 @@ class ConditionsResponse(BaseModel):
         naqi: Computed Indian NAQI and WHO guideline comparison.
         weather: Current weather snapshot.
         hourly_window: 24-hour PM2.5 forecast and outdoor windows.
+        tomorrow_outlook: Optional Today vs. Tomorrow comparison from 48h forecast.
         safety: Deterministic health and safety flags.
         data_sources: Provenance labels for air quality and weather data.
         fetched_at: UTC ISO-8601 timestamp when the response was assembled.
@@ -180,6 +201,7 @@ class ConditionsResponse(BaseModel):
     naqi: NaqiResult
     weather: WeatherSnapshot
     hourly_window: HourlyWindow
+    tomorrow_outlook: TomorrowOutlook | None = None
     safety: SafetyFlags
     data_sources: list[str]
     fetched_at: str

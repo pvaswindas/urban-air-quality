@@ -90,6 +90,17 @@ CommuteModeType = Literal[
     "walk_cycle",
 ]
 
+MemberCommuteType = Literal[
+    "none",
+    "two_wheeler",
+    "car_ac",
+    "public_transit",
+    "school_bus",
+    "walk_cycle",
+]
+
+RoutineDayType = Literal["weekday", "weekend", "daily"]
+
 PlaceCategoryType = Literal[
     "home",
     "office",
@@ -99,6 +110,30 @@ PlaceCategoryType = Literal[
     "mall",
     "custom",
 ]
+
+
+class MemberRoutine(BaseModel):
+    """Per-member weekday, weekend, or daily recurring routine.
+
+    Attributes:
+        id: Client-generated routine identifier.
+        name: Routine description (max 60 chars).
+        day_type: Schedule applicability (weekday, weekend, or daily).
+        preferred_time: Preferred start time in HH:MM format.
+        duration_min: Duration in minutes (5-480).
+        intensity: Physical exertion intensity.
+        outdoor: True when performed outdoors.
+        place_label: Optional linked place label (max 40 chars).
+    """
+
+    id: str
+    name: str = Field(max_length=60)
+    day_type: RoutineDayType = "daily"
+    preferred_time: str = "07:30"
+    duration_min: int = Field(default=45, ge=5, le=480)
+    intensity: Literal["low", "moderate", "high"] = "moderate"
+    outdoor: bool = True
+    place_label: str | None = Field(default=None, max_length=40)
 
 
 class HouseholdMember(BaseModel):
@@ -112,6 +147,9 @@ class HouseholdMember(BaseModel):
         age: Optional exact age in years (0-120).
         conditions: Respiratory or cardiovascular conditions.
         daily_role: Primary daily routine role.
+        commute_mode: Primary transport mode for this member.
+        open_to_public_transit: Whether member is open to transit suggestions.
+        routines: Per-member weekday/weekend/daily routines (max 6).
     """
 
     id: str
@@ -121,6 +159,9 @@ class HouseholdMember(BaseModel):
     age: int | None = Field(default=None, ge=0, le=120)
     conditions: list[HealthConditionType] = Field(default_factory=list)
     daily_role: DailyRoleType = "office_commuter"
+    commute_mode: MemberCommuteType = "none"
+    open_to_public_transit: bool = False
+    routines: list[MemberRoutine] = Field(default_factory=list, max_length=6)
 
 
 class HomeGearSetup(BaseModel):

@@ -63,6 +63,16 @@ export interface TimeWindow {
   avg_temp_c: number | null;
 }
 
+/** Today vs. tomorrow comparison derived from 48-hour forecast. */
+export interface TomorrowOutlook {
+  avg_naqi: number;
+  peak_naqi: number;
+  peak_time: string;
+  best_window: string;
+  comparison: 'better' | 'similar' | 'worse';
+  summary: string;
+}
+
 /** 24-hour PM2.5 trend and optimal/worst outdoor windows. */
 export interface HourlyWindow {
   best_outdoor_window: TimeWindow | null;
@@ -98,6 +108,7 @@ export interface ConditionsResponse {
   naqi: NaqiResult;
   weather: WeatherSnapshot;
   hourly_window: HourlyWindow;
+  tomorrow_outlook?: TomorrowOutlook | null;
   safety: SafetyFlags;
   data_sources: string[];
   fetched_at: string;
@@ -123,6 +134,8 @@ export type LanguageType = 'en' | 'hi' | 'hinglish';
 
 export type RiskLevelType = 'low' | 'moderate' | 'high' | 'severe';
 
+export type PlanDayType = 'weekday' | 'weekend';
+
 /** Request payload for POST /api/v1/plan. */
 export interface PlanRequest {
   city?: string;
@@ -134,6 +147,7 @@ export interface PlanRequest {
   has_air_purifier: boolean;
   language: LanguageType;
   user_id?: string;
+  day_type?: PlanDayType;
 }
 
 /** Single time-slotted daily routine recommendation. */
@@ -144,6 +158,22 @@ export interface RoutineBlock {
   action: string;
   mask_required: boolean;
   why_it_matters?: string | null;
+  member_name?: string | null;
+  trade_off?: string | null;
+}
+
+export type ProactiveCategoryType =
+  | 'tomorrow_heads_up'
+  | 'home_gear'
+  | 'place_environment'
+  | 'commute';
+
+/** Proactive, non-preachy suggestion grounded in outlook, places, and gear. */
+export interface ProactiveInsight {
+  category: ProactiveCategoryType;
+  title: string;
+  detail: string;
+  direct_impact: string;
 }
 
 export type MemberAlertStatus =
@@ -169,6 +199,8 @@ export interface PlanResponse {
   myth_busters: string[];
   emergency_triggers: string[];
   member_alerts?: MemberAlert[];
+  proactive_insights?: ProactiveInsight[];
+  day_type?: PlanDayType;
   model_used: string;
   is_ai_fallback: boolean;
   disclaimer: string;
@@ -313,6 +345,27 @@ export type CommuteModeType =
   | 'public_transit'
   | 'walk_cycle';
 
+export type MemberCommuteType =
+  | 'none'
+  | 'two_wheeler'
+  | 'car_ac'
+  | 'public_transit'
+  | 'school_bus'
+  | 'walk_cycle';
+
+export type RoutineDayType = 'weekday' | 'weekend' | 'daily';
+
+export interface MemberRoutine {
+  id: string;
+  name: string;
+  day_type: RoutineDayType;
+  preferred_time: string;
+  duration_min: number;
+  intensity: 'low' | 'moderate' | 'high';
+  outdoor: boolean;
+  place_label?: string | null;
+}
+
 export interface HouseholdMember {
   id: string;
   name: string;
@@ -321,6 +374,9 @@ export interface HouseholdMember {
   age?: number | null;
   conditions: HealthConditionType[];
   daily_role: DailyRoleType;
+  commute_mode?: MemberCommuteType;
+  open_to_public_transit?: boolean;
+  routines?: MemberRoutine[];
 }
 
 export interface HomeGearSetup {
