@@ -3,7 +3,6 @@ import { AtmosphereCanvas } from './components/AtmosphereCanvas';
 import { ExposureMemoryCard } from './components/ExposureMemoryCard';
 import { ForecastStrip } from './components/ForecastStrip';
 import { MobileNav, type MobileTabKey } from './components/MobileNav';
-import { OnboardingModal } from './components/OnboardingModal';
 import { PlaceTimelineCard } from './components/PlaceTimelineCard';
 import { PlacesModal } from './components/PlacesModal';
 import { ProfileDrawer } from './components/ProfileDrawer';
@@ -16,6 +15,10 @@ import {
 } from './components/SafetyCards';
 import { SetupModal } from './components/SetupModal';
 import { TopBar } from './components/TopBar';
+import {
+  WelcomeFlow,
+  type WelcomeCompletionPayload,
+} from './components/WelcomeFlow';
 import {
   fetchAccountMe,
   fetchMemory,
@@ -37,6 +40,7 @@ import type {
   AccountResponse,
   ConditionsResponse,
   LanguageType,
+  LocationCandidate,
   MemoryResponse,
   PlanRequest,
   PlanResponse,
@@ -95,9 +99,34 @@ function getTargetHeading(
       ? `${target.areaName}, ${target.city}`
       : target.city;
   }
+  if (target.lat !== undefined && target.lon !== undefined) {
+    return target.label;
+  }
   return conditions.location.admin1 !== null
     ? `${conditions.location.name}, ${conditions.location.admin1}`
     : conditions.location.name;
+}
+
+function resolveDisplayCityName(
+  target: LocationTarget | null,
+  conditions: ConditionsResponse | null,
+): string {
+  if (conditions === null) {
+    return '';
+  }
+  if (
+    conditions.location.country !== 'Unknown' &&
+    conditions.location.name.trim() !== ''
+  ) {
+    return conditions.location.name;
+  }
+  if (target?.kind === 'saved_place') {
+    return target.place.city;
+  }
+  if (target?.kind === 'live' || target?.kind === 'explore') {
+    return target.city;
+  }
+  return conditions.location.name;
 }
 
 /**
@@ -131,15 +160,30 @@ export function App(): JSX.Element {
         ? 'profile'
         : 'today';
 
-  const [activeTarget, setActiveTarget] = useState<LocationTarget>(() => ({
-    kind: 'explore',
-    city: (initialSaved ?? getDefaultProfile()).homeCity,
-    label: (initialSaved ?? getDefaultProfile()).homeCity,
-  }));
+  const [activeTarget, setActiveTarget] = useState<LocationTarget | null>(() => {
+    if (initialSaved === null || initialSaved.homeCity.trim() === '') {
+      return null;
+    }
+    const label =
+      initialSaved.homeAdmin1 !== null &&
+      initialSaved.homeAdmin1 !== undefined &&
+      initialSaved.homeAdmin1.trim() !== ''
+        ? `${initialSaved.homeCity}, ${initialSaved.homeAdmin1}`
+        : initialSaved.homeCity;
+    return {
+      kind: 'explore',
+      city: initialSaved.homeCity,
+      lat: initialSaved.homeLat,
+      lon: initialSaved.homeLon,
+      label,
+    };
+  });
 
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [memory, setMemory] = useState<MemoryResponse | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(
+    () => initialSaved !== null && initialSaved.homeCity.trim() !== '',
+  );
   const [errorMessage, setErrorMessage] = useState<string>('');
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -218,6 +262,31 @@ export function App(): JSX.Element {
         if (!controller.signal.aborted) {
           setSavedPlaces(places);
           setAccountSetup(me.setup);
+
+          const fallbackPlace =
+            places[0] ?? me.setup?.saved_places[0] ?? null;
+          if (me.setup !== null && fallbackPlace !== null) {
+            setShowOnboarding(false);
+            setActiveTarget((prev) =>
+              prev ?? { kind: 'saved_place', place: fallbackPlace },
+            );
+            setProfile((prev) => {
+              if (prev.homeCity.trim() !== '') {
+                return prev;
+              }
+              const hydrated: UserProfile = {
+                ...prev,
+                displayName: me.setup?.display_name ?? prev.displayName,
+                homeCity: fallbackPlace.city,
+                homeLat: fallbackPlace.lat,
+                homeLon: fallbackPlace.lon,
+                onboardingCompleted: true,
+                language: me.setup?.language ?? prev.language,
+              };
+              saveProfile(hydrated);
+              return hydrated;
+            });
+          }
         }
       })
       .catch(() => {
@@ -230,7 +299,7 @@ export function App(): JSX.Element {
   }, [authReady, userId, getAuthHeaders]);
 
   useEffect(() => {
-    if (!authReady) {
+    if (!authReady || activeTarget === null) {
       return;
     }
     void fetchPlanFor(activeTarget, profile);
@@ -247,7 +316,7 @@ export function App(): JSX.Element {
     const controller = new AbortController();
     setIsTimelineLoading(true);
     const liveOptions =
-      activeTarget.kind === 'live'
+      activeTarget?.kind === 'live'
         ? {
             currentLat: activeTarget.lat,
             currentLon: activeTarget.lon,
@@ -285,6 +354,20 @@ export function App(): JSX.Element {
 
   const handleExploreCity = (city: string): void => {
     setActiveTarget({ kind: 'explore', city, label: city });
+  };
+
+  const handleExploreLocation = (candidate: LocationCandidate): void => {
+    const label =
+      candidate.admin1 !== null && candidate.admin1.trim() !== ''
+        ? `${candidate.name}, ${candidate.admin1}`
+        : candidate.name;
+    setActiveTarget({
+      kind: 'explore',
+      city: candidate.name,
+      lat: candidate.lat,
+      lon: candidate.lon,
+      label,
+    });
   };
 
   const handleSelectSavedPlace = (place: SavedPlace): void => {
@@ -334,10 +417,12 @@ export function App(): JSX.Element {
       setActiveTarget({ kind: 'saved_place', place: savedPlaces[0] });
     } else if ('geolocation' in navigator) {
       handleUseGeolocation();
-    } else {
+    } else if (profile.homeCity.trim() !== '') {
       setActiveTarget({
         kind: 'explore',
         city: profile.homeCity,
+        lat: profile.homeLat,
+        lon: profile.homeLon,
         label: profile.homeCity,
       });
     }
@@ -350,65 +435,135 @@ export function App(): JSX.Element {
   };
 
   const handleSaveProfile = (updated: UserProfile): void => {
-    setProfile(updated);
-    saveProfile(updated);
+    const cityChanged =
+      updated.homeCity.trim().toLowerCase() !==
+      profile.homeCity.trim().toLowerCase();
+    const nextProfile: UserProfile = {
+      ...updated,
+      homeLat: cityChanged ? undefined : updated.homeLat,
+      homeLon: cityChanged ? undefined : updated.homeLon,
+      homeAdmin1: cityChanged ? null : updated.homeAdmin1,
+      onboardingCompleted: true,
+    };
+    setProfile(nextProfile);
+    saveProfile(nextProfile);
     setIsDrawerOpen(false);
-    setActiveTarget({
-      kind: 'explore',
-      city: updated.homeCity,
-      label: updated.homeCity,
-    });
-    void syncProfileToMemory(userId, toSyncedProfile(updated))
+    if (nextProfile.homeCity.trim() !== '') {
+      setActiveTarget({
+        kind: 'explore',
+        city: nextProfile.homeCity,
+        lat: nextProfile.homeLat,
+        lon: nextProfile.homeLon,
+        label: nextProfile.homeCity,
+      });
+    }
+    void syncProfileToMemory(userId, toSyncedProfile(nextProfile))
       .then((res) => setMemory(res))
       .catch(() => {
         // Keep localStorage as instant cache if background sync fails.
       });
   };
 
-  const handleCompleteOnboarding = (updated: UserProfile): void => {
-    setProfile(updated);
-    saveProfile(updated);
+  const handleWelcomeComplete = (payload: WelcomeCompletionPayload): void => {
+    const updatedProfile: UserProfile = {
+      ...profile,
+      displayName: payload.displayName,
+      homeCity: payload.location.city,
+      homeLat: payload.location.lat,
+      homeLon: payload.location.lon,
+      homeAdmin1: payload.location.admin1,
+      onboardingCompleted: true,
+      persona: payload.persona,
+      hasAirPurifier: payload.hasAirPurifier,
+    };
+    setProfile(updatedProfile);
+    saveProfile(updatedProfile);
+    setAccountSetup(payload.setup);
+    setSavedPlaces(payload.savedPlaces);
     setShowOnboarding(false);
-    setActiveTarget({
-      kind: 'explore',
-      city: updated.homeCity,
-      label: updated.homeCity,
-    });
-    void syncProfileToMemory(userId, toSyncedProfile(updated))
+
+    if (payload.location.source === 'gps') {
+      setActiveTarget({
+        kind: 'live',
+        lat: payload.location.lat,
+        lon: payload.location.lon,
+        areaName: payload.location.areaName,
+        city: payload.location.city,
+        label: payload.location.areaName ?? payload.location.city,
+      });
+    } else if (payload.savedPlaces.length > 0) {
+      setActiveTarget({
+        kind: 'saved_place',
+        place: payload.savedPlaces[0],
+      });
+    } else {
+      const label =
+        payload.location.admin1 !== null && payload.location.admin1.trim() !== ''
+          ? `${payload.location.city}, ${payload.location.admin1}`
+          : payload.location.city;
+      setActiveTarget({
+        kind: 'explore',
+        city: payload.location.city,
+        lat: payload.location.lat,
+        lon: payload.location.lon,
+        label,
+      });
+    }
+
+    void syncProfileToMemory(userId, toSyncedProfile(updatedProfile))
       .then((res) => setMemory(res))
       .catch(() => {
         // Keep localStorage as instant cache if background sync fails.
       });
-  };
-
-  const handleSkipOnboarding = (): void => {
-    saveProfile(profile);
-    setShowOnboarding(false);
   };
 
   const handleResetProfile = (): void => {
     const defaults = resetProfile();
     setProfile(defaults);
     setIsDrawerOpen(false);
-    setActiveTarget({
-      kind: 'explore',
-      city: defaults.homeCity,
-      label: defaults.homeCity,
-    });
+    setActiveTarget(null);
+    setPlan(null);
+    setShowOnboarding(true);
   };
 
   const handleCheckInSuccess = (updatedMemory: MemoryResponse): void => {
     setMemory(updatedMemory);
-    void fetchPlanFor(activeTarget, profile);
+    if (activeTarget !== null) {
+      void fetchPlanFor(activeTarget, profile);
+    }
   };
 
   const handleSetupSaved = (updatedAccount: AccountResponse): void => {
     setAccountSetup(updatedAccount.setup);
-    void fetchPlanFor(activeTarget, profile);
+    if (activeTarget !== null) {
+      void fetchPlanFor(activeTarget, profile);
+    }
   };
 
-  const conditions = plan?.conditions ?? null;
+  const rawConditions = plan?.conditions ?? null;
+  const resolvedCityName = resolveDisplayCityName(activeTarget, rawConditions);
+  const conditions =
+    rawConditions !== null
+      ? {
+          ...rawConditions,
+          location: {
+            ...rawConditions.location,
+            name: resolvedCityName,
+          },
+        }
+      : null;
   const homePlace = savedPlaces[0] ?? null;
+
+  if (showOnboarding && activeTarget === null) {
+    return (
+      <WelcomeFlow
+        initialLanguage={profile.language}
+        initialProfile={profile}
+        existingPlaces={savedPlaces}
+        onComplete={handleWelcomeComplete}
+      />
+    );
+  }
 
   return (
     <div
@@ -420,6 +575,7 @@ export function App(): JSX.Element {
         activeTarget={activeTarget}
         isLoading={isLoading}
         onExploreCity={handleExploreCity}
+        onExploreLocation={handleExploreLocation}
         onSelectSavedPlace={handleSelectSavedPlace}
         onUseGeolocation={handleUseGeolocation}
         onOpenPlacesModal={() => setIsPlacesOpen(true)}
@@ -438,7 +594,7 @@ export function App(): JSX.Element {
       )}
 
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 pt-6 pb-24 sm:px-6 md:pb-12">
-        {activeTarget.kind === 'live' &&
+        {activeTarget?.kind === 'live' &&
           timeline?.travel_alert?.away_from_home === true && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-100">
               <span>{timeline.travel_alert.summary}</span>
@@ -450,22 +606,26 @@ export function App(): JSX.Element {
             </div>
           )}
 
-        {activeTarget.kind === 'explore' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal-400/20 bg-teal-500/10 px-4 py-2.5 text-xs text-teal-100">
-            <span>
-              Exploring <strong>{activeTarget.label}</strong>
-            </span>
-            <button
-              type="button"
-              onClick={handleReturnFromExplore}
-              className="font-semibold text-teal-300 underline-offset-2 hover:underline"
-            >
-              {homePlace !== null
-                ? `Return to ${homePlace.label}`
-                : 'Return to Live Location'}
-            </button>
-          </div>
-        )}
+        {activeTarget?.kind === 'explore' &&
+          (homePlace !== null ||
+            (profile.homeCity.trim() !== '' &&
+              activeTarget.city.toLowerCase() !==
+                profile.homeCity.toLowerCase())) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal-400/20 bg-teal-500/10 px-4 py-2.5 text-xs text-teal-100">
+              <span>
+                Exploring <strong>{activeTarget.label}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={handleReturnFromExplore}
+                className="font-semibold text-teal-300 underline-offset-2 hover:underline"
+              >
+                {homePlace !== null
+                  ? `Return to ${homePlace.label}`
+                  : 'Return to Live Location'}
+              </button>
+            </div>
+          )}
 
         <div aria-live="polite" className="space-y-6">
           {errorMessage !== '' && (
@@ -487,6 +647,7 @@ export function App(): JSX.Element {
               <div className="skeleton-shimmer h-72 rounded-2xl border border-white/10" />
             </div>
           ) : (
+            activeTarget !== null &&
             conditions !== null &&
             plan !== null && (
               <>
@@ -679,10 +840,11 @@ export function App(): JSX.Element {
       />
 
       {showOnboarding && (
-        <OnboardingModal
+        <WelcomeFlow
+          initialLanguage={profile.language}
           initialProfile={profile}
-          onComplete={handleCompleteOnboarding}
-          onSkip={handleSkipOnboarding}
+          existingPlaces={savedPlaces}
+          onComplete={handleWelcomeComplete}
         />
       )}
 
