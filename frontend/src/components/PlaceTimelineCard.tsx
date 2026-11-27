@@ -1,4 +1,5 @@
 import type { SavedPlace, TimelineResponse } from '../types/conditions';
+import { PlaceCategoryIcon } from './PlaceCategoryIcon';
 
 interface PlaceTimelineCardProps {
   savedPlaces: SavedPlace[];
@@ -7,25 +8,6 @@ interface PlaceTimelineCardProps {
   activePlaceId: string | null;
   onOpenPlacesModal: () => void;
   onSelectPlace: (place: SavedPlace) => void;
-}
-
-function getCategoryIcon(category: string): string {
-  switch (category) {
-    case 'home':
-      return '🏠';
-    case 'office':
-      return '💼';
-    case 'gym':
-      return '🏋️';
-    case 'school':
-      return '🎒';
-    case 'cafe':
-      return '☕';
-    case 'mall':
-      return '🛍️';
-    default:
-      return '📍';
-  }
 }
 
 function getStopBadgeClass(naqi: number): string {
@@ -138,9 +120,10 @@ export function PlaceTimelineCard({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span aria-hidden="true">
-                        {getCategoryIcon(stop.category)}
-                      </span>
+                      <PlaceCategoryIcon
+                        category={stop.category}
+                        className="h-4 w-4 shrink-0 text-teal-300"
+                      />
                       <span className="truncate text-sm font-bold text-white">
                         {stop.label}
                       </span>
