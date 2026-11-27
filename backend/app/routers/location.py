@@ -12,13 +12,16 @@ router = APIRouter(tags=["locations"])
 
 @router.get("/locations/search", response_model=list[LocationCandidate])
 async def get_location_search(
-    q: Annotated[str, Query(min_length=1, max_length=100, description="Place query")],
-    limit: Annotated[int, Query(ge=1, le=10)] = 5,
+    q: Annotated[
+        str,
+        Query(min_length=2, max_length=100, description="Place query"),
+    ],
+    limit: Annotated[int, Query(ge=1, le=10)] = 6,
 ) -> list[LocationCandidate]:
     """Search cities and neighborhoods asynchronously.
 
     Args:
-        q: Place search query string.
+        q: Place search query string (at least 2 characters).
         limit: Maximum number of results (1-10).
 
     Returns:
