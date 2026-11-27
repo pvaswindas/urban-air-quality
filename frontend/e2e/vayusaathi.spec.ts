@@ -1176,4 +1176,144 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
     assertNoErrors(monitors);
   });
+
+  test('21. AssistantBar opens AssistantDrawer, saves grounded plan to Day Plan, persists across reload, and deletes cleanly', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await completeOnboardingViaGuest(page, 'Delhi');
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    await expect(page.getByText("Ask about today's plans")).toBeVisible();
+    const chipBtn = page.getByRole('button', { name: 'Best walk time today?' });
+    await expect(chipBtn).toBeVisible();
+
+    const chatPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/assistant/chat') &&
+        res.request().method() === 'POST',
+    );
+    await chipBtn.click();
+
+    const dialog = page.getByRole('dialog', { name: 'Ask VayuSaathi' });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    expect((await chatPromise).status()).toBe(200);
+
+    const saveBtn = dialog.getByRole('button', { name: 'Save to Day Plan' });
+    await expect(saveBtn).toBeVisible({ timeout: 20_000 });
+
+    const dialogText = await dialog.innerText();
+    expect(dialogText).not.toMatch(/\b202\d-\d{2}-\d{2}T/);
+    expect(dialogText).not.toContain('gemini-');
+    expect(dialogText).not.toContain('Firestore');
+    expect(dialogText).not.toContain('Local Memory');
+
+    const drawerOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(drawerOverflow.scrollWidth).toBeLessThanOrEqual(
+      drawerOverflow.innerWidth + 1,
+    );
+
+    const savePlanPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/saved-plans') &&
+        res.request().method() === 'POST',
+    );
+    await saveBtn.click();
+    expect((await savePlanPromise).status()).toBe(200);
+
+    await expect(dialog.getByRole('button', { name: 'Saved' })).toBeVisible();
+    const viewBtn = dialog.getByRole('button', { name: 'View in Day Plan' });
+    await expect(viewBtn).toBeVisible();
+    await viewBtn.click();
+
+    await expect(
+      page.getByRole('heading', { name: 'Saved from Assistant' }),
+    ).toBeVisible({ timeout: 15_000 });
+
+    await page.reload();
+    await navigateToView(page, isMobile, 'Day Plan');
+    await expect(
+      page.getByRole('heading', { name: 'Saved from Assistant' }),
+    ).toBeVisible({ timeout: 20_000 });
+
+    const deletePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/saved-plans/') &&
+        res.request().method() === 'DELETE',
+    );
+    await page.getByRole('button', { name: /^Remove / }).first().click();
+    expect((await deletePromise).status()).toBe(200);
+
+    await expect(
+      page.getByRole('heading', { name: 'Saved from Assistant' }),
+    ).toHaveCount(0);
+
+    const finalOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(finalOverflow.scrollWidth).toBeLessThanOrEqual(
+      finalOverflow.innerWidth + 1,
+    );
+
+    assertNoErrors(monitors);
+  });
+
+  test('22. Day Plan Ask to adjust plan triggers AssistantDrawer with follow-up support', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await completeOnboardingViaGuest(page, 'Pune');
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    await navigateToView(page, isMobile, 'Day Plan');
+
+    const initialChatPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/assistant/chat') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Ask to adjust plan' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Ask VayuSaathi' });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    expect((await initialChatPromise).status()).toBe(200);
+    await expect(
+      dialog.getByRole('button', { name: 'Save to Day Plan' }).first(),
+    ).toBeVisible({ timeout: 20_000 });
+
+    const followUpInput = dialog.getByLabel('Follow-up message');
+    await followUpInput.fill('Should I move my walk to 1 PM tomorrow?');
+
+    const followUpPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/assistant/chat') &&
+        res.request().method() === 'POST',
+    );
+    await dialog.getByRole('button', { name: 'Send message' }).click();
+    expect((await followUpPromise).status()).toBe(200);
+
+    await expect(
+      dialog.getByText('Should I move my walk to 1 PM tomorrow?'),
+    ).toBeVisible();
+
+    const bodyText = await dialog.innerText();
+    expect(bodyText).not.toMatch(/\b202\d-\d{2}-\d{2}T/);
+    expect(bodyText).not.toContain('gemini-');
+    expect(bodyText).not.toContain('Firestore');
+
+    await dialog.getByRole('button', { name: 'Close assistant' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    assertNoErrors(monitors);
+  });
 });
