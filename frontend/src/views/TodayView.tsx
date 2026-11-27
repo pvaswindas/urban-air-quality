@@ -16,6 +16,7 @@ import type {
 } from '../types/conditions';
 import type { LocationTarget, UserProfile } from '../types/profile';
 import { AtmosphereCanvas } from '../components/AtmosphereCanvas';
+import { AssistantBar } from '../components/AssistantBar';
 import { QuickVerdictCard } from '../components/QuickVerdictCard';
 import {
   ColdCoBanner,
@@ -36,6 +37,7 @@ interface TodayViewProps {
   onSelectMemberFilter: (memberName: string | null) => void;
   onReturnFromExplore: () => void;
   onOpenDayPlan: () => void;
+  onOpenAssistant: (initialPrompt?: string) => void;
   getAuthHeaders: () => Promise<Record<string, string>>;
 }
 
@@ -113,6 +115,7 @@ export function TodayView({
   onSelectMemberFilter,
   onReturnFromExplore,
   onOpenDayPlan,
+  onOpenAssistant,
   getAuthHeaders,
 }: TodayViewProps): JSX.Element {
   const [showMetricDetails, setShowMetricDetails] = useState<boolean>(false);
@@ -163,6 +166,12 @@ export function TodayView({
           </button>
         </div>
       )}
+
+      <AssistantBar
+        isSoloMode={isSoloMode}
+        locationName={conditions.location.name}
+        onOpenAssistant={onOpenAssistant}
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <section

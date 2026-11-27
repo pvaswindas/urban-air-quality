@@ -1,11 +1,15 @@
 import {
+  BookmarkCheck,
   Building2,
   CalendarClock,
+  Clock,
   Minus,
   Sparkles,
   TrainFront,
+  Trash2,
   TrendingDown,
   TrendingUp,
+  User,
   Users,
   Wind,
 } from 'lucide-react';
@@ -17,6 +21,7 @@ import type {
   PlanDayType,
   PlanResponse,
   ProactiveCategoryType,
+  SavedAssistantPlan,
   TomorrowOutlook,
 } from '../types/conditions';
 import type { UserProfile } from '../types/profile';
@@ -30,9 +35,12 @@ interface DayPlanViewProps {
   dayType: PlanDayType;
   isLoading: boolean;
   selectedMemberFilter: string | null;
+  savedPlans: SavedAssistantPlan[];
   onChangeDayType: (dayType: PlanDayType) => void;
   onSelectMemberFilter: (memberName: string | null) => void;
   onGoToHousehold: () => void;
+  onOpenAssistant: (initialPrompt?: string) => void;
+  onDeleteSavedPlan: (planId: string) => void;
 }
 
 function getOutlookTrendMeta(comparison: TomorrowOutlook['comparison']): {
@@ -89,9 +97,12 @@ export function DayPlanView({
   dayType,
   isLoading,
   selectedMemberFilter,
+  savedPlans,
   onChangeDayType,
   onSelectMemberFilter,
   onGoToHousehold,
+  onOpenAssistant,
+  onDeleteSavedPlan,
 }: DayPlanViewProps): JSX.Element {
   const memberAlerts = plan.member_alerts ?? [];
   const filteredAlerts =
@@ -146,6 +157,15 @@ export function DayPlanView({
               );
             })}
           </div>
+
+          <button
+            type="button"
+            onClick={() => onOpenAssistant('Help me adjust today or tomorrow plan')}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-teal-400/30 bg-teal-500/10 px-3 py-1.5 text-xs font-medium text-teal-200 transition hover:bg-teal-500/20"
+          >
+            <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>Ask to adjust plan</span>
+          </button>
 
           <button
             type="button"
@@ -307,6 +327,97 @@ export function DayPlanView({
       )}
 
       <ForecastStrip hourlyWindow={conditions.hourly_window} />
+
+      {savedPlans.length > 0 && (
+        <section
+          aria-labelledby="saved-assistant-plans-heading"
+          className="surface-card rounded-3xl border border-teal-400/20 bg-slate-900/75 p-5 backdrop-blur-xl sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BookmarkCheck
+                aria-hidden="true"
+                className="h-4 w-4 text-teal-300"
+              />
+              <h3
+                id="saved-assistant-plans-heading"
+                className="text-base font-semibold text-white"
+              >
+                Saved from Assistant
+              </h3>
+            </div>
+            <span className="text-xs text-slate-400">
+              {savedPlans.length} {savedPlans.length === 1 ? 'adjustment' : 'adjustments'}
+            </span>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {savedPlans.map((saved, index) => {
+              const planId = saved.id ?? '';
+              return (
+                <article
+                  key={planId || `${saved.title}-${index}`}
+                  className="flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-slate-950/60 p-4"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center rounded-full border border-teal-400/30 bg-teal-500/15 px-2.5 py-0.5 text-xs font-medium text-teal-200">
+                          {saved.day_scope === 'tomorrow' ? 'Tomorrow' : 'Today'}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-xs text-slate-300">
+                          <Clock aria-hidden="true" className="h-3.5 w-3.5 text-teal-300" />
+                          {saved.time_window}
+                        </span>
+                        {saved.member_name && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-xs text-slate-200">
+                            <User aria-hidden="true" className="h-3 w-3 text-teal-300" />
+                            {saved.member_name}
+                          </span>
+                        )}
+                      </div>
+
+                      {planId !== '' && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSavedPlan(planId)}
+                          aria-label={`Remove ${saved.title}`}
+                          className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-400 transition hover:border-rose-400/35 hover:bg-rose-500/10 hover:text-rose-200"
+                        >
+                          <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <h4 className="text-sm font-semibold text-white">
+                      {saved.title}
+                    </h4>
+                    <p className="text-xs leading-relaxed text-slate-200">
+                      {saved.action}
+                    </p>
+
+                    {saved.trade_off && (
+                      <div className="rounded-xl border border-amber-400/20 bg-amber-500/[0.06] px-3 py-2 text-xs text-amber-100/90">
+                        <span className="font-semibold text-amber-200">
+                          Practical trade-off:{' '}
+                        </span>
+                        {saved.trade_off}
+                      </div>
+                    )}
+
+                    <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs text-slate-300">
+                      <span className="font-semibold text-slate-100">
+                        Direct health impact:{' '}
+                      </span>
+                      {saved.direct_impact}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <RoutinePanel
         plan={plan}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AssistantDrawer } from './components/AssistantDrawer';
 import { type AppView, DesktopNav } from './components/DesktopNav';
 import { MobileNav } from './components/MobileNav';
 import { PlacesModal } from './components/PlacesModal';
@@ -10,12 +11,15 @@ import {
   type WelcomeCompletionPayload,
 } from './components/WelcomeFlow';
 import {
+  deleteSavedAssistantPlan,
   fetchAccountMe,
   fetchMemory,
   fetchPlaceTimeline,
+  fetchSavedAssistantPlans,
   fetchSavedPlaces,
   generatePlan,
   reverseGeocode,
+  saveAssistantPlan,
   syncProfileToMemory,
 } from './lib/api';
 import { useAuth } from './lib/auth';
@@ -35,6 +39,7 @@ import type {
   PlanDayType,
   PlanRequest,
   PlanResponse,
+  SavedAssistantPlan,
   SavedPlace,
   TimelineResponse,
   UserSetup,
@@ -137,6 +142,13 @@ export function App(): JSX.Element {
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const [isPlacesOpen, setIsPlacesOpen] = useState<boolean>(false);
   const [isSetupOpen, setIsSetupOpen] = useState<boolean>(false);
+  const [isAssistantOpen, setIsAssistantOpen] = useState<boolean>(false);
+  const [assistantInitialPrompt, setAssistantInitialPrompt] = useState<
+    string | null
+  >(null);
+  const [savedAssistantPlans, setSavedAssistantPlans] = useState<
+    SavedAssistantPlan[]
+  >([]);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
   const [accountSetup, setAccountSetup] = useState<UserSetup | null>(null);
   const [timeline, setTimeline] = useState<TimelineResponse | null>(null);
@@ -260,13 +272,15 @@ export function App(): JSX.Element {
 
     void getAuthHeaders()
       .then(async (headers) => {
-        const [places, me] = await Promise.all([
+        const [places, me, plans] = await Promise.all([
           fetchSavedPlaces(headers, controller.signal),
           fetchAccountMe(headers, controller.signal),
+          fetchSavedAssistantPlans(headers, controller.signal).catch(() => []),
         ]);
         if (!controller.signal.aborted) {
           setSavedPlaces(places);
           setAccountSetup(me.setup);
+          setSavedAssistantPlans(plans);
 
           const fallbackPlace =
             places[0] ?? me.setup?.saved_places[0] ?? null;
@@ -560,6 +574,37 @@ export function App(): JSX.Element {
     }
   };
 
+  const handleOpenAssistant = useCallback((initialPrompt?: string): void => {
+    setAssistantInitialPrompt(initialPrompt ?? null);
+    setIsAssistantOpen(true);
+  }, []);
+
+  const handleClearInitialPrompt = useCallback((): void => {
+    setAssistantInitialPrompt(null);
+  }, []);
+
+  const handleSaveAssistantPlan = useCallback(
+    async (planCard: SavedAssistantPlan): Promise<void> => {
+      const headers = await getAuthHeaders();
+      const updated = await saveAssistantPlan(planCard, headers);
+      setSavedAssistantPlans(updated);
+    },
+    [getAuthHeaders],
+  );
+
+  const handleDeleteAssistantPlan = useCallback(
+    async (planId: string): Promise<void> => {
+      try {
+        const headers = await getAuthHeaders();
+        const updated = await deleteSavedAssistantPlan(planId, headers);
+        setSavedAssistantPlans(updated);
+      } catch {
+        // Keep current list if delete request fails transiently.
+      }
+    },
+    [getAuthHeaders],
+  );
+
   const rawConditions = plan?.conditions ?? null;
   const resolvedCityName = resolveDisplayCityName(activeTarget, rawConditions);
   const conditions =
@@ -671,6 +716,7 @@ export function App(): JSX.Element {
                       onSelectMemberFilter={setSelectedMemberFilter}
                       onReturnFromExplore={handleReturnFromExplore}
                       onOpenDayPlan={() => handleSelectView('plan')}
+                      onOpenAssistant={handleOpenAssistant}
                       getAuthHeaders={getAuthHeaders}
                     />
                   )}
@@ -685,9 +731,14 @@ export function App(): JSX.Element {
                       dayType={dayType}
                       isLoading={isLoading}
                       selectedMemberFilter={selectedMemberFilter}
+                      savedPlans={savedAssistantPlans}
                       onChangeDayType={setDayType}
                       onSelectMemberFilter={setSelectedMemberFilter}
                       onGoToHousehold={() => handleSelectView('household')}
+                      onOpenAssistant={handleOpenAssistant}
+                      onDeleteSavedPlan={(planId) =>
+                        void handleDeleteAssistantPlan(planId)
+                      }
                     />
                   )}
 
@@ -780,6 +831,47 @@ export function App(): JSX.Element {
         onClose={() => setIsSetupOpen(false)}
         onSaved={handleSetupSaved}
       />
+
+      {activeTarget !== null && (
+        <AssistantDrawer
+          isOpen={isAssistantOpen}
+          onClose={() => setIsAssistantOpen(false)}
+          initialPrompt={assistantInitialPrompt}
+          onClearInitialPrompt={handleClearInitialPrompt}
+          locationLabel={headingText}
+          activeCity={
+            activeTarget.kind === 'saved_place'
+              ? activeTarget.place.city
+              : activeTarget.kind === 'explore'
+                ? activeTarget.city
+                : undefined
+          }
+          activeLat={
+            activeTarget.kind === 'live'
+              ? activeTarget.lat
+              : activeTarget.kind === 'saved_place'
+                ? activeTarget.place.lat
+                : (activeTarget.lat ?? undefined)
+          }
+          activeLon={
+            activeTarget.kind === 'live'
+              ? activeTarget.lon
+              : activeTarget.kind === 'saved_place'
+                ? activeTarget.place.lon
+                : (activeTarget.lon ?? undefined)
+          }
+          dayType={dayType}
+          language={profile.language}
+          isSoloMode={isSoloMode}
+          savedPlans={savedAssistantPlans}
+          onSavePlan={handleSaveAssistantPlan}
+          onViewDayPlan={() => {
+            setIsAssistantOpen(false);
+            handleSelectView('plan');
+          }}
+          getAuthHeaders={getAuthHeaders}
+        />
+      )}
     </div>
   );
 }
