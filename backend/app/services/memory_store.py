@@ -21,8 +21,9 @@ from app.schemas.memory import (
 
 logger = logging.getLogger(__name__)
 
-USER_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
-STORAGE_KEY_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{8,128}$")
+USER_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{8,128}$")
+GUEST_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{24,64}$")
+STORAGE_KEY_PATTERN = re.compile(r"^[a-zA-Z0-9_.:@-]{4,128}$")
 
 _store_instance: "MemoryStore | None" = None
 
@@ -44,7 +45,7 @@ class SavedPlanNotFoundError(KeyError):
 
 
 def validate_user_id(user_id: str) -> str:
-    """Validate an anonymous user_id against path-safe regex rules.
+    """Validate a path user_id against path-safe regex rules.
 
     Args:
         user_id: Candidate user identifier.
@@ -53,18 +54,42 @@ def validate_user_id(user_id: str) -> str:
         The validated user_id string.
 
     Raises:
-        InvalidUserIdError: If user_id does not match `^[a-zA-Z0-9_-]{8,64}$`.
+        InvalidUserIdError: If user_id does not match `^[a-zA-Z0-9_-]{8,128}$`.
     """
     if not USER_ID_PATTERN.fullmatch(user_id):
         raise InvalidUserIdError(
-            "Invalid user_id: must be 8-64 characters of letters, digits, '-' or '_'."
+            "Invalid user_id: must be 8-128 characters of letters, digits, '-' or '_'."
         )
     return user_id
 
 
+def validate_guest_id(guest_id: str) -> str:
+    """Validate a high-entropy guest identifier.
+
+    Args:
+        guest_id: Candidate anonymous guest identifier.
+
+    Returns:
+        The validated guest_id string.
+
+    Raises:
+        InvalidUserIdError: If guest_id fails the 24-64 char format requirement.
+    """
+    if not GUEST_ID_PATTERN.fullmatch(guest_id):
+        raise InvalidUserIdError(
+            "Invalid guest_id: must be 24-64 characters of letters, digits, '-' or '_'."
+        )
+    return guest_id
+
+
 def validate_storage_key(storage_key: str) -> str:
     """Validate an internal storage key (Firebase UID or prefixed guest key)."""
-    if not STORAGE_KEY_PATTERN.fullmatch(storage_key):
+    if (
+        not STORAGE_KEY_PATTERN.fullmatch(storage_key)
+        or ".." in storage_key
+        or storage_key.startswith(".")
+        or storage_key.startswith("__")
+    ):
         raise InvalidUserIdError("Invalid storage key format.")
     return storage_key
 
@@ -467,6 +492,12 @@ class InMemoryStore(_PlacesMixin):
                     merged.append(gp)
             self._saved_plans[auth_user_id] = merged[:12]
 
+        # Delete source guest data so the guest_id cannot be claimed again.
+        self._setups.pop(guest_user_id, None)
+        self._profiles.pop(guest_user_id, None)
+        self._checkins.pop(guest_user_id, None)
+        self._saved_plans.pop(guest_user_id, None)
+
     async def get_saved_plans(self, user_id: str) -> list[SavedAssistantPlan]:
         """Return saved assistant plans in memory (most recent first)."""
         validate_storage_key(user_id)
@@ -660,6 +691,8 @@ class FirestoreMemoryStore(_PlacesMixin):
 
         guest_mem = await self.get_memory(guest_user_id)
         auth_mem = await self.get_memory(auth_user_id)
+        if guest_mem.profile is not None and auth_mem.profile is None:
+            await self.save_profile(auth_user_id, guest_mem.profile)
         existing_dates = {rec.date_key for rec in auth_mem.summary.checkins}
         auth_ref = self._client.collection("users").document(auth_user_id)
         for rec in guest_mem.summary.checkins:
@@ -685,6 +718,12 @@ class FirestoreMemoryStore(_PlacesMixin):
                 },
                 merge=True,
             )
+
+        # Delete source guest data so the guest_id cannot be claimed again.
+        guest_ref = self._client.collection("users").document(guest_user_id)
+        async for doc in guest_ref.collection("checkins").stream():
+            await doc.reference.delete()
+        await guest_ref.delete()
 
     async def get_saved_plans(self, user_id: str) -> list[SavedAssistantPlan]:
         """Fetch saved assistant plans from Firestore (most recent first)."""
@@ -778,7 +817,7 @@ def get_memory_store(settings: Settings) -> MemoryStore:
         except Exception as exc:
             logger.warning(
                 "Firestore initialization failed (%s); falling back to InMemoryStore.",
-                exc,
+                type(exc).__name__,
             )
 
     _store_instance = InMemoryStore()
