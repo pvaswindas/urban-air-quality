@@ -91,7 +91,10 @@ async def post_assistant_chat(
     except (ExternalAirQualityError, ExternalWeatherError) as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
+            detail=(
+                "Unable to refresh live air and weather right now. "
+                "Please try again in a moment."
+            ),
         ) from exc
 
     if user_setup is not None:

@@ -11,11 +11,7 @@ from app.schemas.memory import SevenDaySummary
 from app.schemas.plan import PlanRequest, PlanResponse
 from app.services.air_client import ExternalAirQualityError
 from app.services.conditions_service import InvalidLocationError, build_conditions
-from app.services.memory_store import (
-    InvalidUserIdError,
-    get_memory_store,
-    validate_storage_key,
-)
+from app.services.memory_store import get_memory_store
 from app.services.planner import generate_daily_plan
 from app.services.rules import apply_setup_safety_overrides
 from app.services.weather_client import ExternalWeatherError, LocationNotFoundError
@@ -67,7 +63,10 @@ async def create_plan(
     except (ExternalAirQualityError, ExternalWeatherError) as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
+            detail=(
+                "Unable to refresh live air and weather right now. "
+                "Please try again in a moment."
+            ),
         ) from exc
 
     actor_key: str | None = None
@@ -78,14 +77,6 @@ async def create_plan(
             x_guest_id=x_guest_id,
         )
         actor_key = actor.user_id
-    elif payload.user_id is not None and payload.user_id.strip():
-        try:
-            actor_key = validate_storage_key(payload.user_id.strip())
-        except InvalidUserIdError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=str(exc),
-            ) from exc
 
     memory_summary: SevenDaySummary | None = None
     user_setup: UserSetup | None = None

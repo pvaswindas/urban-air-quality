@@ -23,7 +23,7 @@ from app.services.memory_store import (
     SavedPlanNotFoundError,
     TooManyPlacesError,
     get_memory_store,
-    validate_user_id,
+    validate_guest_id,
 )
 from app.services.timeline import build_place_timeline
 
@@ -133,7 +133,7 @@ async def post_migrate_guest(
         HTTPException: 422 if guest_id fails format validation.
     """
     try:
-        valid_guest_id = validate_user_id(payload.guest_id.strip())
+        valid_guest_id = validate_guest_id(payload.guest_id.strip())
     except InvalidUserIdError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
