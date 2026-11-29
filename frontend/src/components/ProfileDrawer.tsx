@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAuth } from '../lib/auth';
 import {
   HEATING_LABELS,
   PERSONA_LABELS,
@@ -25,6 +26,13 @@ export function ProfileDrawer({
   onSave,
   onReset,
 }: ProfileDrawerProps): JSX.Element | null {
+  const {
+    isAuthEnabled,
+    isAuthenticated,
+    userDisplayName,
+    signInWithGoogle,
+    signOutUser,
+  } = useAuth();
   const [draft, setDraft] = useState<UserProfile>(profile);
   const [newCity, setNewCity] = useState<string>('');
   const [newActivity, setNewActivity] = useState<string>('');
@@ -112,6 +120,40 @@ export function ProfileDrawer({
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+          {isAuthEnabled && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-950/60 p-3.5">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-white">
+                  {isAuthenticated
+                    ? (userDisplayName ?? 'Signed in')
+                    : 'Guest mode'}
+                </p>
+                <p className="truncate text-[11px] text-slate-400">
+                  {isAuthenticated
+                    ? 'Synced across your devices'
+                    : 'Sign in to sync places and routines'}
+                </p>
+              </div>
+              {isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={() => void signOutUser()}
+                  className="shrink-0 rounded-xl border border-rose-500/30 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/15"
+                >
+                  Sign out
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void signInWithGoogle()}
+                  className="shrink-0 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-slate-200"
+                >
+                  Sign in with Google
+                </button>
+              )}
+            </div>
+          )}
+
           <div>
             <label
               htmlFor="drawer-name"
