@@ -101,6 +101,7 @@ async def test_auth_config_enabled_and_disabled_states() -> None:
         firebase_auth_domain="vayusaathi.firebaseapp.com",
         firebase_project_id="vayusaathi-prod",
         firebase_app_id="1:123:web:abc",
+        contact_email="  support@example.com ",
     )
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         enabled_resp = await client.get("/api/v1/auth/config")
@@ -112,6 +113,7 @@ async def test_auth_config_enabled_and_disabled_states() -> None:
         "auth_domain": "vayusaathi.firebaseapp.com",
         "project_id": "vayusaathi-prod",
         "app_id": "1:123:web:abc",
+        "contact_email": "support@example.com",
     }
 
 
