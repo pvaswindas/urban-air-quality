@@ -2155,4 +2155,76 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
     assertNoErrors(monitors);
   });
+
+  test('29. Day Plan user-owned routines add/edit/persist and never show 12 AM - 4 AM slots', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await completeOnboardingViaGuest(page, 'Pune');
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    // Confirm Today view never recommends 12 AM - 4 AM ventilation/outdoor windows.
+    const todayText = await page.locator('main').innerText();
+    expect(todayText).not.toMatch(/\b(12|1|2|3|4):00 AM\b/);
+
+    await navigateToView(page, isMobile, 'Day Plan');
+    await expect(
+      page.getByRole('heading', { name: 'Your daily routines' }),
+    ).toBeVisible();
+
+    // Add a custom routine via the Day Plan builder.
+    await page.getByRole('button', { name: 'Custom routine' }).click();
+    await page.locator('#dayplan-routine-name').fill('Grocery shopping');
+    await page.locator('#dayplan-routine-start').fill('17:00');
+    await page.locator('#dayplan-routine-end').fill('18:00');
+
+    const customPlanPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Add routine' }).click();
+    const customPlanRes = await customPlanPromise;
+    expect(customPlanRes.status()).toBe(200);
+
+    const routineSection = page.locator(
+      'section[aria-labelledby="routine-heading"]',
+    );
+    await expect(
+      routineSection.getByText('Grocery shopping', { exact: true }),
+    ).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(routineSection.getByText('5:00 PM – 6:00 PM').first()).toBeVisible();
+
+    // Edit the saved routine and confirm updated time renders.
+    await page.getByRole('button', { name: 'Edit Grocery shopping' }).click();
+    await page.locator('#dayplan-routine-name').fill('Evening market walk');
+    await page.locator('#dayplan-routine-start').fill('18:00');
+    await page.locator('#dayplan-routine-end').fill('19:00');
+    const editedPlanPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save routine' }).click();
+    expect((await editedPlanPromise).status()).toBe(200);
+
+    await expect(
+      routineSection.getByText('Evening market walk', { exact: true }),
+    ).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(routineSection.getByText('6:00 PM – 7:00 PM').first()).toBeVisible();
+
+    // Confirm Day Plan windows stay in waking hours (no 12 AM - 4 AM suggestions).
+    const dayPlanMainText = await page.locator('main').innerText();
+    expect(dayPlanMainText).not.toMatch(/Best outdoor window:\s*(12|1|2|3|4):00 AM/i);
+    expect(dayPlanMainText).not.toMatch(/allow short cross-ventilation during\s*(12|1|2|3|4):00 AM/i);
+
+    assertNoErrors(monitors);
+  });
 });
