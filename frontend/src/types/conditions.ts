@@ -262,13 +262,14 @@ export interface MemoryResponse {
   summary: SevenDaySummary;
 }
 
-/** Public Firebase Web SDK configuration from GET /api/v1/auth/config. */
+/** Public Firebase Web SDK & support configuration from GET /api/v1/auth/config. */
 export interface AuthConfigResponse {
   enabled: boolean;
   api_key: string;
   auth_domain: string;
   project_id: string;
   app_id: string;
+  contact_email?: string;
 }
 
 export type RelationshipType =

@@ -342,7 +342,7 @@ class AccountResponse(BaseModel):
 
 
 class AuthConfigResponse(BaseModel):
-    """Public Firebase Web SDK configuration returned by GET /api/v1/auth/config.
+    """Public Web SDK & support configuration returned by GET /api/v1/auth/config.
 
     Attributes:
         enabled: True only when all four Firebase web config fields are non-empty.
@@ -350,6 +350,7 @@ class AuthConfigResponse(BaseModel):
         auth_domain: Firebase Auth domain.
         project_id: Firebase project ID.
         app_id: Firebase Web App ID.
+        contact_email: Optional public support email address.
     """
 
     enabled: bool
@@ -357,6 +358,7 @@ class AuthConfigResponse(BaseModel):
     auth_domain: str
     project_id: str
     app_id: str
+    contact_email: str = ""
 
 
 class MigrateGuestRequest(BaseModel):
