@@ -7,6 +7,7 @@ import httpx
 from cachetools import TTLCache
 
 from app.schemas.location import LocationCandidate, ReverseLocationResponse
+from app.services.http_retry import get_json_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +81,36 @@ def _is_near_duplicate(
     return False
 
 
+def rank_geocode_results(
+    raw_results: list[object],
+    query: str,
+) -> list[dict[str, object]]:
+    """Sort raw geocoding items by population with exact/prefix name boost.
+
+    Args:
+        raw_results: Raw candidate objects returned by the geocoding endpoint.
+        query: Cleaned search query string.
+
+    Returns:
+        Sorted list of valid dictionary candidates, highest relevance first.
+    """
+    query_lower = query.strip().lower()
+    valid_items = [item for item in raw_results if isinstance(item, dict)]
+
+    def _score(item: dict[str, object]) -> tuple[int, int, int, int]:
+        name = str(item.get("name", "")).strip().lower()
+        is_exact = 1 if name == query_lower else 0
+        is_prefix = 1 if name.startswith(query_lower) else 0
+        raw_pop = item.get("population")
+        population = (
+            int(raw_pop) if isinstance(raw_pop, (int, float)) and raw_pop > 0 else 0
+        )
+        boost = 25_000 if is_exact else (5_000 if is_prefix else 0)
+        return (population + boost, is_exact, is_prefix, population)
+
+    return sorted(valid_items, key=_score, reverse=True)
+
+
 async def search_locations(
     query: str,
     limit: int = 6,
@@ -105,16 +136,17 @@ async def search_locations(
 
     params: dict[str, str | int] = {
         "name": cleaned,
-        "count": min(20, bounded_limit * 2),
+        "count": max(bounded_limit * 3, 15),
         "language": "en",
         "format": "json",
     }
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
-            response = await client.get(OPEN_METEO_GEOCODE_URL, params=params)
-            response.raise_for_status()
-            payload = response.json()
-    except httpx.HTTPError as exc:
+        payload = await get_json_with_retry(
+            OPEN_METEO_GEOCODE_URL,
+            params=params,
+            timeout=HTTP_TIMEOUT_SECONDS,
+        )
+    except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Forward location search failed: %s", type(exc).__name__)
         return []
 
@@ -122,10 +154,9 @@ async def search_locations(
     if not isinstance(raw_results, list):
         return []
 
+    ranked_results = rank_geocode_results(raw_results, cleaned)
     candidates: list[LocationCandidate] = []
-    for item in raw_results:
-        if not isinstance(item, dict):
-            continue
+    for item in ranked_results:
         raw_lat = item.get("latitude")
         raw_lon = item.get("longitude")
         if not isinstance(raw_lat, (int, float)) or not isinstance(
