@@ -42,6 +42,10 @@ async function completeOnboardingViaGuest(
   page: Page,
   cityQuery = 'Pune',
 ): Promise<void> {
+  const startSetupBtn = page.getByRole('button', { name: 'Start your setup' }).first();
+  if (await startSetupBtn.isVisible({ timeout: 2_500 }).catch(() => false)) {
+    await startSetupBtn.click();
+  }
   const guestBtn = page.getByRole('button', { name: 'Continue as Guest' });
   if (await guestBtn.isVisible({ timeout: 2_500 }).catch(() => false)) {
     await guestBtn.click();
@@ -771,6 +775,12 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
     await page.goto('/');
 
+    const startSetupBtn = page.getByRole('button', { name: 'Start your setup' }).first();
+    await expect(startSetupBtn).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(400);
+    expect(planRequests).toBe(0);
+    await startSetupBtn.click();
+
     await expect(
       page.getByRole('button', { name: 'Continue with Google' }),
     ).toBeVisible({ timeout: 10_000 });
@@ -802,6 +812,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
     await page.goto('/');
 
+    await page.getByRole('button', { name: 'Start your setup' }).first().click();
     await page.getByRole('button', { name: 'Continue as Guest' }).click();
     await expect(
       page.getByText(
@@ -891,6 +902,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const monitors = attachMonitors(page);
 
     await page.goto('/');
+    await page.getByRole('button', { name: 'Start your setup' }).first().click();
     await page.getByRole('button', { name: 'Continue as Guest' }).click();
 
     await page.locator('#welcome-location-search').fill('Pune');
@@ -1369,6 +1381,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const monitors = attachMonitors(page);
 
     await page.goto('/');
+    await page.getByRole('button', { name: 'Start your setup' }).first().click();
     await page.getByRole('button', { name: 'Continue as Guest' }).click();
 
     const searchInput = page.locator('#welcome-location-search');
@@ -1862,6 +1875,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     // 1. Desktop (1440x900) onboarding Step 3 uses wide layout and Father/Mother chips.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
+    await page.getByRole('button', { name: 'Start your setup' }).first().click();
     await page.getByRole('button', { name: 'Continue as Guest' }).click();
     await page.locator('#welcome-location-search').fill('Pune');
     const puneCandidate = page
@@ -2001,6 +2015,9 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await expect(
       page.getByRole('heading', { name: 'Get in touch' }),
     ).toBeVisible();
+    const contactBody = await page.locator('main').innerText();
+    expect(contactBody).not.toContain('VITE_CONTACT_EMAIL');
+    expect(contactBody).not.toContain('CONTACT_EMAIL');
 
     // Unknown route renders 404 fallback with Go to Today recovery.
     await page.goto('/does-not-exist');
@@ -2009,6 +2026,132 @@ test.describe('VayuSaathi live E2E journeys', () => {
     ).toBeVisible();
     await page.getByRole('button', { name: 'Go to Today' }).click();
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    assertNoErrors(monitors);
+  });
+
+  test('28. LandingView 3D showcase, Try live bypass, Partner context, Contact fallback, and logo return', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await expect(
+      page.getByRole('heading', {
+        name: 'Know when the air outside is safe for your family.',
+      }),
+    ).toBeVisible();
+    await expect(page.getByTestId('landing-3d-stage')).toBeVisible();
+    await expect(page.getByText('Before you step out')).toBeVisible();
+    await expect(page.getByText('Tailored to your household')).toBeVisible();
+    await expect(page.getByText('Cleanest hours of the day')).toBeVisible();
+    await expect(page.getByText('Ask in plain words').first()).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Check your air in seconds' }),
+    ).toBeVisible();
+
+    const landingBodyText = await page.locator('main').innerText();
+    expect(landingBodyText).not.toMatch(/Deterministic guardrail|Grounded Gemini|CPCB thresholds|station-level PM2\.5|—/i);
+
+    const landingOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(landingOverflow.scrollWidth).toBeLessThanOrEqual(
+      landingOverflow.innerWidth + 1,
+    );
+
+    if (!isMobile) {
+      // Check desktop (1440x900) and tablet (768x880) widths have zero horizontal overflow.
+      await page.setViewportSize({ width: 768, height: 880 });
+      const tabletLandingOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(tabletLandingOverflow.scrollWidth).toBeLessThanOrEqual(
+        tabletLandingOverflow.innerWidth + 1,
+      );
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const desktopHeroBox = await page
+        .getByTestId('landing-3d-stage')
+        .boundingBox();
+      expect(desktopHeroBox).not.toBeNull();
+      // Ensure hero preview starts comfortably above the fold without a giant empty top void.
+      expect(desktopHeroBox!.y).toBeLessThan(320);
+
+      await page.mouse.move(
+        desktopHeroBox!.x + desktopHeroBox!.width * 0.85,
+        desktopHeroBox!.y + desktopHeroBox!.height * 0.2,
+      );
+      const transformVal = await page
+        .getByTestId('landing-3d-card')
+        .evaluate((el) => (el as HTMLElement).style.transform);
+      expect(transformVal).toContain('rotateX');
+      expect(transformVal).toContain('rotateY');
+    }
+
+    // Contact page from landing footer shows no raw env vars.
+    await page
+      .getByRole('navigation', { name: 'Landing footer links' })
+      .getByRole('button', { name: 'Contact' })
+      .click();
+    await expect(
+      page.getByRole('heading', { name: 'Get in touch' }),
+    ).toBeVisible();
+    const contactText = await page.locator('main').innerText();
+    expect(contactText).not.toContain('VITE_CONTACT_EMAIL');
+    expect(contactText).not.toContain('CONTACT_EMAIL');
+    await page.getByRole('button', { name: 'Back to Today' }).click();
+    await expect(
+      page.getByRole('heading', {
+        name: 'Know when the air outside is safe for your family.',
+      }),
+    ).toBeVisible();
+
+    // Partner clarity in onboarding Step 3.
+    await page
+      .getByRole('button', { name: 'Start your setup' })
+      .first()
+      .click();
+    await page.getByRole('button', { name: 'Continue as Guest' }).click();
+    await page.locator('#welcome-location-search').fill('Pune');
+    const puneOpt = page
+      .locator('[role="listbox"] [role="option"] button')
+      .filter({ hasText: /Pune/i })
+      .first();
+    await expect(puneOpt).toBeVisible({ timeout: 10_000 });
+    await puneOpt.click();
+
+    await expect(
+      page.getByText(/Husband, wife, girlfriend, or boyfriend/i),
+    ).toBeVisible();
+    await page.getByRole('button', { name: /With partner/i }).click();
+    await expect(
+      page.getByText(/Partner:\s*Husband \/ Wife \/ Girlfriend \/ Boyfriend/i),
+    ).toBeVisible();
+
+    // Return via reload to test Try live without setup + logo back to LandingView.
+    await page.goto('/');
+    await page
+      .getByRole('button', { name: 'Try live without setup' })
+      .first()
+      .click();
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    await page
+      .getByRole('button', { name: 'VayuSaathi overview' })
+      .first()
+      .click();
+    await expect(
+      page.getByRole('heading', {
+        name: 'Know when the air outside is safe for your family.',
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Open dashboard' }),
+    ).toBeVisible();
 
     assertNoErrors(monitors);
   });
