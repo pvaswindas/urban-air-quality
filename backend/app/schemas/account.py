@@ -364,7 +364,7 @@ class MigrateGuestRequest(BaseModel):
         guest_id: Raw anonymous guest device ID (without 'guest_' prefix).
     """
 
-    guest_id: str
+    guest_id: str = Field(min_length=24, max_length=64)
 
 
 class PlaceTimelineStop(BaseModel):
