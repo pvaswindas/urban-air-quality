@@ -810,7 +810,7 @@ export function App(): JSX.Element {
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-5xl flex-1 space-y-4 px-4 pt-3 pb-24 sm:space-y-6 sm:px-6 sm:pt-6 md:pb-12">
+        <main className="mx-auto w-full min-w-0 max-w-5xl flex-1 space-y-4 px-4 pt-3 pb-24 sm:space-y-6 sm:px-6 sm:pt-6 md:pb-12">
           <div aria-live="polite" className="space-y-4 sm:space-y-6">
             {errorMessage !== '' && (
               <div

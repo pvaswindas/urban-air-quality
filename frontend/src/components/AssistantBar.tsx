@@ -64,9 +64,9 @@ export function AssistantBar({
   return (
     <section
       aria-label="Ask VayuSaathi assistant"
-      className="rounded-2xl border border-teal-400/20 bg-gradient-to-br from-slate-900/90 via-slate-900/75 to-teal-950/35 p-3 sm:rounded-3xl sm:p-4"
+      className="min-w-0 max-w-full rounded-2xl border border-teal-400/20 bg-gradient-to-br from-slate-900/90 via-slate-900/75 to-teal-950/35 p-3 sm:rounded-3xl sm:p-4"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <Sparkles
             aria-hidden="true"
@@ -117,13 +117,13 @@ export function AssistantBar({
         </button>
       </form>
 
-      <div className="mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {chips.map((chip) => (
           <button
             key={chip}
             type="button"
             onClick={() => onOpenAssistant(chip)}
-            className="min-h-[32px] shrink-0 whitespace-nowrap rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-slate-200 transition hover:border-teal-400/40 hover:bg-teal-500/10 hover:text-teal-200"
+            className="min-h-[32px] max-w-full rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-left text-xs font-medium text-slate-200 transition hover:border-teal-400/40 hover:bg-teal-500/10 hover:text-teal-200"
           >
             {chip}
           </button>

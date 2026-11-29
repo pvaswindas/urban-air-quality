@@ -70,7 +70,7 @@ export function DesktopNav({
   ];
 
   return (
-    <aside className="hidden md:flex md:w-60 md:shrink-0 md:flex-col md:border-r md:border-white/[0.08] md:bg-slate-950/75 md:backdrop-blur-xl">
+    <aside className="hidden md:flex md:w-52 lg:w-60 md:shrink-0 md:flex-col md:border-r md:border-white/[0.08] md:bg-slate-950/75 md:backdrop-blur-xl">
       <div className="sticky top-0 flex h-screen flex-col justify-between p-4">
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-2 pt-1">

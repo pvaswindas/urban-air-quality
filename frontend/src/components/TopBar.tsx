@@ -102,7 +102,7 @@ export function TopBar({
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-slate-950/85 backdrop-blur-xl">
-        <div className="mx-auto max-w-5xl px-3.5 sm:px-6">
+        <div className="mx-auto max-w-5xl px-3.5 sm:px-4 lg:px-6">
           {/* Mobile (< md): compact single-row 52px header */}
           <div className="flex h-[52px] items-center justify-between gap-2 md:hidden">
             <button
@@ -146,11 +146,11 @@ export function TopBar({
             </button>
           </div>
 
-          {/* Desktop (>= md): clean single-row top bar */}
-          <div className="hidden h-14 items-center justify-between gap-3 md:flex">
+          {/* Desktop (>= md): wraps cleanly on tablet (768px), single row on lg+ */}
+          <div className="hidden flex-wrap items-center justify-between gap-2 py-2 md:flex lg:h-14 lg:flex-nowrap lg:gap-3 lg:py-0">
             <form
               onSubmit={handleSearchSubmit}
-              className="flex min-w-0 flex-1 max-w-md items-center gap-2"
+              className="flex min-w-0 flex-1 basis-[260px] items-center gap-1.5 lg:max-w-md lg:gap-2"
             >
               <label htmlFor="topbar-city-search" className="sr-only">
                 Explore any city or neighborhood
@@ -169,13 +169,13 @@ export function TopBar({
                   }}
                   clearOnSelect
                   placeholder="Search any city or neighborhood..."
-                  inputClassName="min-h-[38px] w-full rounded-xl border border-white/15 bg-white/[0.04] pl-8 pr-8 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-400/20"
+                  inputClassName="min-h-[38px] w-full min-w-0 rounded-xl border border-white/15 bg-white/[0.04] pl-8 pr-8 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-400/20"
                 />
               </div>
               <button
                 type="submit"
                 disabled={isLoading || searchInput.trim() === ''}
-                className="min-h-[38px] shrink-0 rounded-xl bg-teal-400 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+                className="min-h-[38px] shrink-0 rounded-xl bg-teal-400 px-2.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 lg:px-3"
               >
                 Explore
               </button>
@@ -191,12 +191,12 @@ export function TopBar({
                 }`}
               >
                 <Crosshair aria-hidden="true" className="h-3.5 w-3.5" />
-                <span>Near me</span>
+                <span className="whitespace-nowrap">Near me</span>
               </button>
             </form>
 
             {savedPlaces.length > 0 && (
-              <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 overflow-x-auto no-scrollbar">
+              <div className="order-last flex w-full min-w-0 flex-wrap items-center gap-1.5 lg:order-none lg:w-auto lg:flex-1 lg:flex-nowrap lg:justify-end lg:overflow-x-auto lg:no-scrollbar">
                 {savedPlaces.map((place) => {
                   const isSelected = activePlaceId === place.id;
                   return (
@@ -218,19 +218,19 @@ export function TopBar({
                 <button
                   type="button"
                   onClick={onOpenPlacesView}
-                  className="shrink-0 rounded-full border border-dashed border-white/20 px-3 py-1 text-xs font-medium text-teal-300 hover:border-teal-400 hover:bg-teal-400/10"
+                  className="shrink-0 whitespace-nowrap rounded-full border border-dashed border-white/20 px-3 py-1 text-xs font-medium text-teal-300 hover:border-teal-400 hover:bg-teal-400/10"
                 >
                   Manage places
                 </button>
               </div>
             )}
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 lg:gap-2">
               {isAuthEnabled && !isAuthenticated && (
                 <button
                   type="button"
                   onClick={() => void signInWithGoogle()}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-slate-950 transition-colors duration-200 hover:bg-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-950 transition-colors duration-200 hover:bg-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 lg:px-3"
                 >
                   Sign in with Google
                 </button>
