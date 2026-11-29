@@ -18,41 +18,54 @@ from app.schemas.assistant import (
 from app.schemas.conditions import ConditionsResponse
 from app.schemas.plan import PlanDayType
 from app.services.planner import (
+    PROTECTIVE_MASK_RE,
+    VIGOROUS_OR_OUTDOOR_RE,
     _build_candidate_models,
     _format_12h_time,
+    contains_unsafe_mask_advice,
     resolve_day_type,
+    scrub_iso_times,
 )
 from app.services.rules import build_proactive_insights
 
 logger = logging.getLogger(__name__)
 
 ASSISTANT_TIMEOUT_SECONDS = 15.0
-_ISO_TIMESTAMP_RE = re.compile(
-    r"\b\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})(?::\d{2})?(?:[+-]\d{2}:\d{2}|Z)?\b"
+
+_CORE_DOMAIN_RE = re.compile(
+    r"\b("
+    r"aqi|naqi|pm2\.?5|pm10|no2|so2|o3|ozone|smog|pollut\w*|air\s+quality|"
+    r"mask\w*|n95|ffp2|n99|respirator\w*|purifier\w*|hepa|asthma|copd|"
+    r"inhaler\w*|breath\w*|airway\w*|lung\w*|cough\w*|wheez\w*|allerg\w*|"
+    r"weather|rain\w*|humid\w*|wind\w*|carbon\s+monoxide|angithi|sigri|kangri"
+    r")\b",
+    re.IGNORECASE,
 )
 
 _DOMAIN_RE = re.compile(
     r"\b("
-    r"aqi|naqi|pm2\.?5|pm10|no2|so2|o3|ozone|co|air|smog|smoke|dust|haze|pollut\w*|"
+    r"aqi|naqi|pm2\.?5|pm10|no2|so2|o3|ozone|carbon\s+monoxide|air\s+quality|"
+    r"indoor\s+air|outdoor\s+air|clean\s+air|bad\s+air|smog|smoke|dust|haze|pollut\w*|"
     r"breath\w*|airway\w*|lung\w*|who|weather|wind\w*|temp\w*|humid\w*|rain\w*|fog\w*|"
-    r"mist\w*|cold\w*|chill\w*|warm\w*|heat\w*|hot|forecast\w*|sun\w*|uv|storm\w*|"
-    r"mask\w*|n95|ffp2|n99|respirator\w*|purifier\w*|hepa|filter\w*|ac|cooler\w*|"
-    r"vent\w*|window\w*|exhaust\w*|chimney\w*|heater\w*|geyser\w*|angithi|sigri|"
-    r"kangri|stove\w*|incense|coil\w*|inhaler\w*|corsi|indoor\w*|inside|outdoor\w*|"
-    r"outside|walk\w*|run\w*|jog\w*|sprint\w*|exercis\w*|workout\w*|yoga|play\w*|"
-    r"park\w*|gym\w*|school\w*|college\w*|office\w*|commut\w*|travel\w*|trip\w*|"
-    r"bike\w*|scooter\w*|two[- ]?wheeler\w*|auto|rickshaw|bus\w*|metro|car|cycl\w*|"
-    r"traffic|routine\w*|plan\w*|schedul\w*|time\w*|timing\w*|safe\w*|today|tomorrow|"
+    r"mist\w*|cold\s+wave|chill\w*|forecast\w*|uv\s+index|storm\w*|"
+    r"mask\w*|n95|ffp2|n99|respirator\w*|purifier\w*|hepa|air\s+filter\w*|"
+    r"split\s+ac|air\s+condition\w*|cooler\w*|vent\w*|window\w*|exhaust\w*|chimney\w*|"
+    r"heater\w*|geyser\w*|angithi|sigri|kangri|stove\w*|incense|coil\w*|inhaler\w*|corsi|"
+    r"indoor\w*|inside|outdoor\w*|outside|walk\w*|"
+    r"(?:go\s+for\s+a\s+|morning\s+|evening\s+|outdoor\s+|skip\s+(?:my\s+|the\s+)?)run(?:ning)?|"
+    r"jog\w*|sprint\w*|exercis\w*|workout\w*|yoga|"
+    r"outdoor\s+play|play\s+outside|play\s+outdoors?|park\w*|gym\w*|school\w*|college\w*|"
+    r"office\w*|commut\w*|two[- ]?wheeler\w*|auto[- ]?rickshaw|school\s+bus|ac\s+bus|"
+    r"metro|cycl\w*|traffic|routine\w*|schedul\w*|timing\w*|safe\w*|today|tomorrow|"
     r"morning\w*|afternoon\w*|evening\w*|night\w*|tonight|midday|weekend\w*|weekday\w*|"
     r"compar\w*|shift\w*|adjust\w*|health\w*|symptom\w*|cough\w*|wheez\w*|throat\w*|"
     r"eye\w*|headache\w*|fatigu\w*|asthma\w*|copd|allerg\w*|sinus\w*|heart|pregnan\w*|"
     r"migraine\w*|doctor\w*|emergenc\w*|hospital\w*|pet\w*|dog\w*|cat\w*|bird\w*|"
     r"family|household|kid\w*|child\w*|baby|babies|infant\w*|toddler\w*|parent\w*|"
     r"mom|mother|dad|father|grandparent\w*|grandma|grandpa|brother\w*|sister\w*|"
-    r"partner\w*|spouse|husband|wife|relative\w*|roommate\w*|friend\w*|colleague\w*|"
-    r"caregiver\w*|senior\w*|elder\w*|member\w*|home|house|bedroom\w*|kitchen\w*|"
-    r"city|area|neighborhood\w*|neighbourhood\w*|location\w*|place\w*|"
-    r"out|go out|step out"
+    r"partner\w*|spouse|husband|wife|relative\w*|roommate\w*|caregiver\w*|"
+    r"senior\w*|elder\w*|member\w*|at\s+home|bedroom\w*|kitchen\w*|"
+    r"neighborhood\w*|neighbourhood\w*|go\s+out|step\s+out"
     r")\b",
     re.IGNORECASE,
 )
@@ -110,11 +123,6 @@ class _GeminiAssistantDraft(BaseModel):
     follow_up_prompts: list[str] = Field(default_factory=list, max_length=3)
 
 
-def _scrub_iso_times(text: str) -> str:
-    """Replace any accidental ISO-8601 timestamps with 12-hour local times."""
-    return _ISO_TIMESTAMP_RE.sub(lambda m: _format_12h_time(m.group(1)), text)
-
-
 def _default_follow_ups(setup: UserSetup | None) -> list[str]:
     """Return 2-3 adaptive follow-up chips for solo vs. household users."""
     has_family = setup is not None and (
@@ -139,44 +147,69 @@ def _apply_assistant_guardrails(
     setup: UserSetup | None,
 ) -> AssistantChatResponse:
     """Enforce safety invariants, 12-hour times, and clean follow-up chips."""
-    reply = _scrub_iso_times(draft.reply.strip())
+    reply = scrub_iso_times(draft.reply.strip())
+    is_high_risk = conditions.naqi.index > 200 or conditions.safety.mask_tier in {
+        "n95_recommended",
+        "n95_mandatory",
+    }
+    if is_high_risk:
+        if contains_unsafe_mask_advice(reply):
+            reply = (
+                "Current air quality is unsafe for unmasked outdoor activity. "
+                "Wear a fitted N95/FFP2 mask outdoors or shift activity indoors."
+            )
+        elif not PROTECTIVE_MASK_RE.search(reply):
+            reply = (
+                f"{reply} Wear a fitted N95/FFP2 mask outdoors or shift "
+                "activity indoors."
+            )
+
+    if conditions.safety.co_heating_warning:
+        lower_reply = reply.lower()
+        if not any(
+            kw in lower_reply
+            for kw in ("carbon monoxide", "co safety", "angithi", "ventilation")
+        ):
+            reply = (
+                f"{reply} CO safety: Never sleep in a closed room with a lit "
+                "angithi, wood stove, or unvented gas geyser."
+            )
+
     plan = draft.suggested_plan
     if plan is not None:
-        cleaned_action = _scrub_iso_times(plan.action.strip())[:240]
-        if conditions.naqi.index > 200 or conditions.safety.mask_tier in {
-            "n95_recommended",
-            "n95_mandatory",
-        }:
-            lower_act = cleaned_action.lower()
-            is_vigorous = bool(
-                re.search(r"\b(run|jog|outdoor|play|sprint|walk)\b", lower_act)
-            )
-            has_protection = bool(
-                re.search(r"\b(n95|ffp2|mask|masked|indoor|inside)\b", lower_act)
-            )
-            if is_vigorous and not has_protection:
+        cleaned_action = scrub_iso_times(plan.action.strip())[:240]
+        if is_high_risk:
+            if contains_unsafe_mask_advice(cleaned_action):
+                cleaned_action = (
+                    "Move activity indoors with filtered air, or wear a fitted "
+                    "N95/FFP2 mask if stepping out."
+                )
+            elif (
+                VIGOROUS_OR_OUTDOOR_RE.search(cleaned_action)
+                and not PROTECTIVE_MASK_RE.search(cleaned_action)
+            ) or not PROTECTIVE_MASK_RE.search(cleaned_action):
                 suffix = " Wear a fitted N95/FFP2 mask or shift indoors."
                 cleaned_action = f"{cleaned_action[: 240 - len(suffix)]}{suffix}"
 
         plan = plan.model_copy(
             update={
                 "id": "",
-                "title": _scrub_iso_times(plan.title.strip())[:80],
-                "time_window": _scrub_iso_times(plan.time_window.strip())[:80],
+                "title": scrub_iso_times(plan.title.strip())[:80],
+                "time_window": scrub_iso_times(plan.time_window.strip())[:80],
                 "action": cleaned_action,
                 "trade_off": (
-                    _scrub_iso_times(plan.trade_off.strip())[:240]
+                    scrub_iso_times(plan.trade_off.strip())[:240]
                     if plan.trade_off
                     else None
                 ),
-                "direct_impact": _scrub_iso_times(plan.direct_impact.strip())[:240],
+                "direct_impact": scrub_iso_times(plan.direct_impact.strip())[:240],
                 "location_name": plan.location_name or conditions.location.name,
                 "created_at": None,
             }
         )
 
     prompts = [
-        _scrub_iso_times(p.strip())[:80] for p in draft.follow_up_prompts if p.strip()
+        scrub_iso_times(p.strip())[:80] for p in draft.follow_up_prompts if p.strip()
     ][:3]
     if len(prompts) < 2:
         prompts = _default_follow_ups(setup)
@@ -240,11 +273,13 @@ def _has_domain_signal(text: str, setup: UserSetup | None) -> bool:
         lower_text = text.lower()
         for member in setup.members:
             name = member.name.strip().lower()
-            if len(name) >= 2 and name in lower_text:
+            if len(name) >= 3 and re.search(rf"\b{re.escape(name)}\b", lower_text):
                 return True
         for place in setup.saved_places:
             for token in (place.label.strip().lower(), place.city.strip().lower()):
-                if len(token) >= 2 and token in lower_text:
+                if len(token) >= 3 and re.search(
+                    rf"\b{re.escape(token)}\b", lower_text
+                ):
                     return True
     return False
 
@@ -257,9 +292,6 @@ def _run_zero_token_gatekeeper(
 ) -> AssistantChatResponse | None:
     """Return an instant zero-token response for greetings or off-topic prompts."""
     raw = request.message.strip()
-    if _has_domain_signal(raw, setup):
-        return None
-
     normalized = re.sub(r"[^\w\s']", " ", raw.lower())
     normalized = re.sub(r"\s+", " ", normalized).strip()
     city_name = conditions.location.name.strip()
@@ -281,14 +313,7 @@ def _run_zero_token_gatekeeper(
             follow_up_prompts=follow_ups,
         )
 
-    tokens = normalized.split()
-    has_domain_history = any(
-        _has_domain_signal(turn.content, setup) for turn in request.history
-    )
-    if has_domain_history and len(tokens) <= 7 and not _OFF_TOPIC_RE.search(raw):
-        return None
-
-    return AssistantChatResponse(
+    off_topic_reply = AssistantChatResponse(
         reply=(
             "I'm VayuSaathi — I focus specifically on live air quality, weather, "
             f"and daily household health planning for {city_label}. Ask me about "
@@ -297,6 +322,21 @@ def _run_zero_token_gatekeeper(
         suggested_plan=None,
         follow_up_prompts=follow_ups,
     )
+
+    if _OFF_TOPIC_RE.search(raw) and not _CORE_DOMAIN_RE.search(raw):
+        return off_topic_reply
+
+    if _has_domain_signal(raw, setup):
+        return None
+
+    tokens = normalized.split()
+    has_domain_history = any(
+        _has_domain_signal(turn.content, setup) for turn in request.history[-6:]
+    )
+    if has_domain_history and len(tokens) <= 7:
+        return None
+
+    return off_topic_reply
 
 
 def _build_deterministic_assistant_reply(
@@ -476,7 +516,10 @@ def _build_assistant_prompt(
     context = {
         "language": request.language,
         "active_day_type": day_type,
-        "history": [turn.model_dump() for turn in request.history[-6:]],
+        "history": [
+            turn.model_copy(update={"content": turn.content[:400]}).model_dump()
+            for turn in request.history[-6:]
+        ],
         "user_message": request.message,
         "user_setup": setup_payload,
         "proactive_insights": [ins.model_dump() for ins in insights],
@@ -484,7 +527,7 @@ def _build_assistant_prompt(
     }
     return (
         "Answer the user's question and optionally propose one saveable plan card:\n"
-        f"{json.dumps(context, indent=2)}"
+        f"{json.dumps(context)}"
     )
 
 
@@ -540,6 +583,7 @@ async def run_assistant_chat(
         response_mime_type="application/json",
         response_schema=_GeminiAssistantDraft,
         temperature=0.3,
+        max_output_tokens=1024,
     )
 
     for model_name in candidate_models:
