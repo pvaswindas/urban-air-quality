@@ -53,6 +53,7 @@ async def get_auth_config(
     auth_domain = settings.firebase_auth_domain.strip()
     project_id = settings.firebase_project_id.strip()
     app_id = settings.firebase_app_id.strip()
+    contact_email = settings.contact_email.strip()
     enabled = all([api_key, auth_domain, project_id, app_id])
     return AuthConfigResponse(
         enabled=enabled,
@@ -60,6 +61,7 @@ async def get_auth_config(
         auth_domain=auth_domain,
         project_id=project_id,
         app_id=app_id,
+        contact_email=contact_email,
     )
 
 
