@@ -2063,15 +2063,20 @@ test.describe('VayuSaathi live E2E journeys', () => {
     );
 
     if (!isMobile) {
-      // Check desktop (1440x900) and tablet (768x880) widths have zero horizontal overflow.
-      await page.setViewportSize({ width: 768, height: 880 });
-      const tabletLandingOverflow = await page.evaluate(() => ({
-        scrollWidth: document.documentElement.scrollWidth,
-        innerWidth: window.innerWidth,
-      }));
-      expect(tabletLandingOverflow.scrollWidth).toBeLessThanOrEqual(
-        tabletLandingOverflow.innerWidth + 1,
-      );
+      // Check tablet (768x880), laptop (1024x768), and desktop (1440x900) widths have zero horizontal overflow.
+      for (const vp of [
+        { width: 768, height: 880 },
+        { width: 1024, height: 768 },
+      ]) {
+        await page.setViewportSize(vp);
+        const vpOverflow = await page.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+        }));
+        expect(vpOverflow.scrollWidth).toBeLessThanOrEqual(
+          vpOverflow.innerWidth + 1,
+        );
+      }
 
       await page.setViewportSize({ width: 1440, height: 900 });
       const desktopHeroBox = await page
@@ -2152,6 +2157,88 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await expect(
       page.getByRole('button', { name: 'Open dashboard' }),
     ).toBeVisible();
+
+    const headerBrand = page.locator('header').getByText('VayuSaathi');
+    const openDashboardBtn = page.getByRole('button', {
+      name: 'Open dashboard',
+    });
+    let signInBtn = page.getByRole('button', { name: 'Sign in' });
+
+    // Ensure Sign in is also present when testing mobile single-row header alignment
+    // even if Firebase auth is disabled in local/CI env config.
+    let mockedAuthRoute = false;
+    if (!(await signInBtn.isVisible().catch(() => false))) {
+      mockedAuthRoute = true;
+      await page.route('**/api/v1/auth/config', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            enabled: true,
+            api_key: 'AIzaSyDummyLayoutCheckKey1234567890',
+            auth_domain: 'vayusaathi-test.firebaseapp.com',
+            project_id: 'vayusaathi-test',
+            app_id: '1:1234567890:web:abcdef123456',
+            contact_email: '',
+          }),
+        });
+      });
+      await page.goto('/');
+      await expect(openDashboardBtn).toBeVisible({ timeout: 10_000 });
+      signInBtn = page.getByRole('button', { name: 'Sign in' });
+    }
+
+    await expect(signInBtn).toBeVisible({ timeout: 10_000 });
+
+    const headerViewports = isMobile
+      ? [
+          { width: 360, height: 800 },
+          { width: 390, height: 844 },
+          { width: 425, height: 880 },
+        ]
+      : [
+          { width: 360, height: 800 },
+          { width: 390, height: 844 },
+          { width: 425, height: 880 },
+          { width: 768, height: 880 },
+          { width: 1024, height: 768 },
+          { width: 1440, height: 900 },
+        ];
+
+    for (const vp of headerViewports) {
+      await page.setViewportSize(vp);
+      const brandBox = await headerBrand.boundingBox();
+      const openBox = await openDashboardBtn.boundingBox();
+      const signInBox = await signInBtn.boundingBox();
+
+      expect(brandBox).not.toBeNull();
+      expect(openBox).not.toBeNull();
+      expect(signInBox).not.toBeNull();
+
+      // Buttons remain on a single horizontal row without vertical stacking or wrapping.
+      expect(Math.abs(openBox!.y - signInBox!.y)).toBeLessThanOrEqual(4);
+      expect(openBox!.height).toBeLessThanOrEqual(46);
+      expect(signInBox!.height).toBeLessThanOrEqual(46);
+
+      // Buttons stay right-aligned relative to the brand mark and do not overlap.
+      expect(openBox!.x).toBeGreaterThanOrEqual(
+        brandBox!.x + brandBox!.width - 1,
+      );
+      expect(openBox!.x + openBox!.width).toBeLessThanOrEqual(signInBox!.x + 1);
+      expect(signInBox!.x + signInBox!.width).toBeLessThanOrEqual(vp.width + 1);
+
+      const mobileOverflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(mobileOverflow.scrollWidth).toBeLessThanOrEqual(
+        mobileOverflow.innerWidth + 1,
+      );
+    }
+
+    if (mockedAuthRoute) {
+      await page.unroute('**/api/v1/auth/config');
+    }
 
     assertNoErrors(monitors);
   });
