@@ -17,16 +17,22 @@ from app.schemas.assistant import (
 )
 from app.schemas.conditions import ConditionsResponse
 from app.schemas.plan import PlanDayType
+from app.services.location import haversine_km
 from app.services.planner import (
+    _COORDS_NAME_RE,
     PROTECTIVE_MASK_RE,
     VIGOROUS_OR_OUTDOOR_RE,
     _build_candidate_models,
+    _describe_clean_hour_reason,
+    _ensure_waking_window,
+    _estimate_slot_metrics,
     _format_12h_time,
+    _pick_waking_alternative,
     contains_unsafe_mask_advice,
     resolve_day_type,
     scrub_iso_times,
 )
-from app.services.rules import build_proactive_insights
+from app.services.rules import build_proactive_insights, extract_local_hour
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +57,7 @@ _DOMAIN_RE = re.compile(
     r"mask\w*|n95|ffp2|n99|respirator\w*|purifier\w*|hepa|air\s+filter\w*|"
     r"split\s+ac|air\s+condition\w*|cooler\w*|vent\w*|window\w*|exhaust\w*|chimney\w*|"
     r"heater\w*|geyser\w*|angithi|sigri|kangri|stove\w*|incense|coil\w*|inhaler\w*|corsi|"
-    r"indoor\w*|inside|outdoor\w*|outside|walk\w*|"
+    r"indoor\w*|inside|outdoor\w*|outside|walk\w*|stroll\w*|shop\w*|grocer\w*|errand\w*|market\w*|mall\w*|cafe\w*|"
     r"(?:go\s+for\s+a\s+|morning\s+|evening\s+|outdoor\s+|skip\s+(?:my\s+|the\s+)?)run(?:ning)?|"
     r"jog\w*|sprint\w*|exercis\w*|workout\w*|yoga|"
     r"outdoor\s+play|play\s+outside|play\s+outdoors?|park\w*|gym\w*|school\w*|college\w*|"
@@ -111,7 +117,15 @@ _SYSTEM_INSTRUCTION = (
     "'tomorrow'), a 12-hour `time_window`, concise `action`, realistic `trade_off`, "
     "and plain-English `direct_impact`.\n"
     "5. Provide 2-3 short `follow_up_prompts` chips.\n"
-    "6. Respond in the requested `language` ('en', 'hi' in Devanagari, or 'hinglish')."
+    "6. Respond in the requested `language` ('en', 'hi', or 'hinglish').\n"
+    "7. NEVER suggest outdoor walks, shopping, commutes, errands, or window "
+    "ventilation between 10:00 PM and 4:59 AM (no 12 AM - 4 AM slots). Keep outdoor "
+    "windows in 5:00 AM - 9:00 PM and window ventilation in 6:00 AM - 8:00 PM.\n"
+    "8. For Moderate/Poor air, explain why the chosen time carries risk, give concrete "
+    "'If you still go' steps (N95/FFP2, quieter lanes, shorter duration), and offer an "
+    "optional cleaner waking-hour alternative with why + health impact. For Very Poor/"
+    "Severe air, clearly advise avoiding or postponing if possible and still give an "
+    "'If you must step out' protection plan. Never display raw lat/lon coordinates."
 )
 
 
@@ -349,6 +363,55 @@ def _run_zero_token_gatekeeper(
     return off_topic_reply
 
 
+_QUERY_TIME_RE = re.compile(
+    r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\b([01]?\d|2[0-3]):([0-5]\d)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_queried_hhmm(message: str) -> str | None:
+    """Extract an optional user-mentioned clock time into HH:MM format."""
+    match = _QUERY_TIME_RE.search(message)
+    if match is None:
+        return None
+    if match.group(3) is not None:
+        hr12 = int(match.group(1))
+        mins = match.group(2) or "00"
+        ampm = match.group(3).lower()
+        if not 1 <= hr12 <= 12:
+            return None
+        hr24 = 0 if hr12 == 12 else hr12
+        if ampm == "pm":
+            hr24 += 12
+        return f"{hr24:02d}:{mins}"
+    hr24 = int(match.group(4))
+    mins = match.group(5)
+    return f"{hr24:02d}:{mins}"
+
+
+def _clean_assistant_location_name(
+    conditions: ConditionsResponse,
+    setup: UserSetup | None,
+) -> str:
+    """Resolve a human-readable place name without leaking raw coordinates."""
+    raw = conditions.location.name.strip()
+    if raw and not _COORDS_NAME_RE.match(raw) and raw.lower() != "current location":
+        return raw
+    if setup is not None and setup.saved_places:
+        for place in setup.saved_places:
+            if (
+                haversine_km(
+                    conditions.location.lat,
+                    conditions.location.lon,
+                    place.lat,
+                    place.lon,
+                )
+                <= 5.0
+            ):
+                return place.city.strip() or place.label.strip()
+    return "your area"
+
+
 def _build_deterministic_assistant_reply(
     *,
     request: AssistantChatRequest,
@@ -359,7 +422,10 @@ def _build_deterministic_assistant_reply(
     """Generate a deterministic, grounded reply when Gemini is unavailable."""
     lower_msg = request.message.lower()
     naqi = conditions.naqi
-    best_win = conditions.hourly_window.best_outdoor_window
+    place_label = _clean_assistant_location_name(conditions, setup)
+    best_win = _ensure_waking_window(
+        conditions.hourly_window.best_outdoor_window, 5, 21
+    )
     best_window_label = (
         f"{_format_12h_time(best_win.start_time)} – "
         f"{_format_12h_time(best_win.end_time)}"
@@ -375,7 +441,7 @@ def _build_deterministic_assistant_reply(
 
     if ("tomorrow" in lower_msg or "compare" in lower_msg) and outlook is not None:
         reply = (
-            f"Right now {conditions.location.name} is at NAQI {naqi.index} "
+            f"Right now {place_label} is at NAQI {naqi.index} "
             f"({naqi.category}). {outlook.summary}"
         )
         suggested = SavedAssistantPlan(
@@ -384,20 +450,104 @@ def _build_deterministic_assistant_reply(
             time_window=outlook.best_window,
             member_name=matched_member,
             action=(
-                f"Plan essential outdoor time around {outlook.best_window} "
-                f"and avoid the peak near {outlook.peak_time} "
-                f"(NAQI ~{outlook.peak_naqi})."
+                f"Plan essential outdoor time around {outlook.best_window}. "
+                + (
+                    "If stepping out near peak hours, keep the trip short "
+                    "with a fitted N95/FFP2."
+                    if outlook.peak_naqi > 150
+                    else "Enjoy comfortable pacing during cleaner daytime hours."
+                )
             )[:240],
             trade_off=(
-                "If you must step out near peak hours, keep the trip short and "
-                "wear a well-fitted N95/FFP2 mask."
+                f"Peak haze is expected near {outlook.peak_time} "
+                f"(NAQI ~{outlook.peak_naqi}); if you still go then, wear a "
+                "fitted N95 and stick to calmer lanes."
                 if outlook.peak_naqi > 150
-                else "Keep vigorous workouts toward the cleaner midday window."
+                else "Keep vigorous workouts toward the cleaner waking window."
             ),
             direct_impact=(
-                "Timing errands for tomorrow's dip lowers total inhaled fine dust."
+                "Timing errands for tomorrow's cleaner window cuts fine-dust intake."
             ),
-            location_name=conditions.location.name,
+            location_name=place_label,
+        )
+        return AssistantChatResponse(
+            reply=reply,
+            suggested_plan=suggested,
+            follow_up_prompts=_default_follow_ups(setup),
+        )
+
+    queried_hhmm = _extract_queried_hhmm(request.message)
+    queried_hour = extract_local_hour(queried_hhmm) if queried_hhmm else None
+    is_night_query = queried_hour is not None and (
+        queried_hour < 5 or queried_hour >= 22
+    )
+    if queried_hhmm and not is_night_query:
+        slot_naqi, slot_cat, slot_pm25 = _estimate_slot_metrics(
+            conditions=conditions,
+            preferred_time=queried_hhmm,
+            end_time=None,
+        )
+        alt_win = _pick_waking_alternative(
+            conditions=conditions,
+            chosen_start_hour=queried_hour,
+            slot_pm25=slot_pm25,
+        )
+        alt_label = (
+            f"{_format_12h_time(alt_win.start_time)} – "
+            f"{_format_12h_time(alt_win.end_time)}"
+            if alt_win is not None
+            else best_window_label
+        )
+        alt_why = (
+            _describe_clean_hour_reason(extract_local_hour(alt_win.start_time))
+            if alt_win is not None
+            else _describe_clean_hour_reason(
+                extract_local_hour(best_win.start_time) if best_win else 14
+            )
+        )
+        queried_12h = _format_12h_time(queried_hhmm)
+        if slot_naqi > 300:
+            action = (
+                f"Avoid or postpone going out at {queried_12h} if possible "
+                f"({slot_cat}, NAQI ~{slot_naqi}). If you must step out: wear a "
+                "fitted N95/FFP2 mask, minimize time outdoors, avoid exertion, "
+                "and recover indoors afterward."
+            )
+            trade_off = f"Optional cleaner window: {alt_label}. Why it helps: {alt_why}"
+        elif slot_naqi > 100:
+            action = (
+                f"Around {queried_12h} in {place_label}, air is {slot_cat.lower()} "
+                f"(NAQI ~{slot_naqi}), increasing roadside dust exposure. "
+                "If you still go: wear a fitted N95/FFP2 mask, pick calmer streets, "
+                "and keep your trip short (~20–25 min)."
+            )
+            trade_off = (
+                f"Optional cleaner window: {alt_label}. Why it helps: {alt_why}"
+                if alt_win is not None
+                else "Combine stops into one brief trip with a fitted N95/FFP2 mask."
+            )
+        else:
+            action = (
+                f"{queried_12h} looks like a good time in {place_label} ({slot_cat}, "
+                f"NAQI ~{slot_naqi}). Enjoy comfortable pacing, carry water, and pick "
+                "calmer lanes away from heavy traffic."
+            )
+            trade_off = "Monitor personal comfort if sensitive to mild road dust."
+
+        reply = f"{action} {trade_off}" if slot_naqi > 100 else action
+        suggested = SavedAssistantPlan(
+            title=f"Plan around {queried_12h}",
+            day_scope="today",
+            time_window=alt_label
+            if (alt_win is not None and slot_naqi > 100)
+            else queried_12h,
+            member_name=matched_member,
+            action=action[:240],
+            trade_off=trade_off[:240],
+            direct_impact=(
+                "Lowering fine-dust intake eases throat irritation and protects lungs."
+            ),
+            location_name=place_label,
         )
         return AssistantChatResponse(
             reply=reply,
@@ -418,47 +568,60 @@ def _build_deterministic_assistant_reply(
             "adjust",
             "plan",
             "commute",
+            "shop",
+            "errand",
+            "grocer",
         )
     )
     person_label = matched_member or "you"
     if naqi.index > 300:
         action = (
-            f"Keep {person_label}'s activity indoors with windows sealed; "
-            "if stepping out is unavoidable, wear a fitted N95/FFP2 mask."
-        )
-        trade_off = "Swap outdoor exercise for 20 minutes of indoor stretching or play."
-    elif mask_needed:
-        action = (
-            f"Shift outdoor time for {person_label} toward {best_window_label} "
-            "and wear a fitted N95/FFP2 mask with steady pacing."
+            f"Avoid or postpone outdoor plans for {person_label} today if possible "
+            f"(NAQI {naqi.index}, {naqi.category}). If you must step out: wear a "
+            "fitted N95/FFP2 mask, keep time outside brief, and recover indoors."
         )
         trade_off = (
-            f"If {best_window_label} doesn't fit, cap outdoor time at 20 minutes "
-            "with a fitted N95."
+            f"If flexible, use {best_window_label} for brief errands with an N95, "
+            "or shift activity indoors."
+        )
+    elif mask_needed:
+        action = (
+            f"Air in {place_label} is {naqi.category} (NAQI {naqi.index}), increasing "
+            f"airway strain. If you still go out for {person_label}'s routine: wear a "
+            "fitted N95/FFP2 mask, stick to calmer lanes, and keep outdoor time brief."
+        )
+        trade_off = (
+            f"Optional cleaner window: {best_window_label} "
+            "(when daytime breeze lowers haze)."
         )
     elif naqi.index > 100:
         action = (
-            f"Prefer {best_window_label} for outdoor time and shorten intense "
-            f"effort on this {day_type} schedule."
+            f"Air is moderately polluted (NAQI {naqi.index}). If you still go out on "
+            f"this {day_type} schedule: keep exertion gentle, avoid main traffic, and "
+            "consider an N95 if sensitive."
         )
-        trade_off = "Keep higher-effort activity to 20–25 minutes if going out later."
+        trade_off = (
+            f"Optional cleaner window: {best_window_label} for longer walks or errands."
+        )
     else:
         action = (
             f"Conditions are {naqi.category} (NAQI {naqi.index}); enjoy outdoor "
-            f"time around {best_window_label} with comfortable pacing."
+            f"time around {best_window_label} with comfortable pacing and water."
         )
-        trade_off = "Check comfort if sensitive to mild dust above WHO 24-hour targets."
+        trade_off = (
+            "Pick tree-lined or low-traffic lanes if sensitive to mild road dust."
+        )
 
     if is_activity_query or matched_member is not None:
         reply = (
-            f"{conditions.location.name} is currently at NAQI {naqi.index} "
-            f"({naqi.category}), with the cleanest outdoor window around "
+            f"{place_label} is currently at NAQI {naqi.index} "
+            f"({naqi.category}), with the cleanest waking window around "
             f"{best_window_label}. {action}"
         )
     else:
         reply = (
-            f"{conditions.location.name} is at NAQI {naqi.index} ({naqi.category}) "
-            f"and {conditions.weather.temp_c}°C. The cleanest window today is "
+            f"{place_label} is at NAQI {naqi.index} ({naqi.category}) "
+            f"and {conditions.weather.temp_c}°C. The cleanest waking window today is "
             f"{best_window_label}. {action}"
         )
 
@@ -477,7 +640,7 @@ def _build_deterministic_assistant_reply(
             "Matching outdoor timing and protection to live dust levels reduces "
             "airway irritation."
         ),
-        location_name=conditions.location.name,
+        location_name=place_label,
     )
     return AssistantChatResponse(
         reply=reply,
