@@ -7,7 +7,7 @@ import httpx
 from cachetools import TTLCache
 
 from app.schemas.location import LocationCandidate, ReverseLocationResponse
-from app.services.http_retry import get_json_with_retry
+from app.services.http_retry import get_json_with_retry, read_bounded_json
 
 logger = logging.getLogger(__name__)
 
@@ -211,14 +211,13 @@ async def reverse_geocode(lat: float, lon: float) -> ReverseLocationResponse:
 
     try:
         async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
-            response = await client.get(
+            payload = await read_bounded_json(
+                client,
                 NOMINATIM_REVERSE_URL,
                 params=params,
                 headers=headers,
             )
-            response.raise_for_status()
-            payload = response.json()
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Nominatim reverse geocode failed (%s).", type(exc).__name__)
         return ReverseLocationResponse(
             area_name=None,

@@ -1,6 +1,7 @@
 """Geocoding and Open-Meteo weather client with 15-minute TTL caching."""
 
 import logging
+import re
 from dataclasses import dataclass
 
 import httpx
@@ -184,7 +185,8 @@ async def resolve_city(city: str) -> LocationInfo:
             timeout=HTTP_TIMEOUT_SECONDS,
         )
     except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("Geocoding failed for %s: %s", city, type(exc).__name__)
+        safe_city = re.sub(r"[\r\n\x00-\x1f\x7f]+", " ", city).strip()[:80]
+        logger.warning("Geocoding failed for %s: %s", safe_city, type(exc).__name__)
         raise LocationNotFoundError(
             f"Could not find location '{city}'. Try selecting a city from search."
         ) from exc

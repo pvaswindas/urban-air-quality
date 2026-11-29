@@ -7,7 +7,7 @@ import httpx
 from cachetools import LRUCache, TTLCache
 
 from app.schemas.conditions import HourlyPm25Point, PollutantReadings
-from app.services.http_retry import get_json_with_retry
+from app.services.http_retry import get_json_with_retry, read_bounded_json
 from app.services.location import haversine_km
 
 logger = logging.getLogger(__name__)
@@ -133,13 +133,12 @@ async def _fetch_openaq_current(
     }
     try:
         async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
-            loc_resp = await client.get(
+            loc_payload = await read_bounded_json(
+                client,
                 OPENAQ_LOCATIONS_URL,
                 headers=headers,
                 params=params,
             )
-            loc_resp.raise_for_status()
-            loc_payload = loc_resp.json()
 
             results = loc_payload.get("results")
             if not isinstance(results, list) or not results:
@@ -148,13 +147,19 @@ async def _fetch_openaq_current(
             for station in results:
                 station_id = station.get("id")
                 sensors = station.get("sensors")
-                if not isinstance(station_id, int) or not isinstance(sensors, list):
+                if (
+                    isinstance(station_id, bool)
+                    or not isinstance(station_id, int)
+                    or not isinstance(sensors, list)
+                ):
                     continue
 
                 latest_url = f"{OPENAQ_LOCATIONS_URL}/{station_id}/latest"
-                latest_resp = await client.get(latest_url, headers=headers)
-                latest_resp.raise_for_status()
-                latest_payload = latest_resp.json()
+                latest_payload = await read_bounded_json(
+                    client,
+                    latest_url,
+                    headers=headers,
+                )
                 latest_results = latest_payload.get("results")
                 if not isinstance(latest_results, list) or not latest_results:
                     continue
@@ -173,12 +178,12 @@ async def _fetch_openaq_current(
                                 lat, lon, float(st_lat), float(st_lon)
                             )
                     return parsed, distance_km
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, ValueError) as exc:
         logger.warning(
             "OpenAQ v3 lookup failed for %.2f,%.2f (%s); falling back to Open-Meteo.",
             lat,
             lon,
-            exc,
+            type(exc).__name__,
         )
     return None
 
