@@ -1,5 +1,6 @@
 """Deterministic, evidence-backed air quality, cold-wave, and CO safety rules."""
 
+import re
 from typing import Literal
 
 from app.schemas.account import HouseholdMember, UserSetup
@@ -27,30 +28,82 @@ COLD_ALERT_MODERATE_C = 10.0
 COLD_ALERT_SEVERE_C = 4.0
 CO_HEATING_TEMP_THRESHOLD_C = 15.0
 
+_HOUR_EXTRACT_RE = re.compile(r"(?:T|^)(\d{2}):\d{2}")
+
+
+def extract_local_hour(raw_time: str) -> int | None:
+    """Extract the 24-hour local hour (0-23) from an ISO or HH:MM string."""
+    match = _HOUR_EXTRACT_RE.search(raw_time.strip())
+    if match is None:
+        return None
+    hour = int(match.group(1))
+    return hour if 0 <= hour <= 23 else None
+
+
+def _window_in_hours(window: TimeWindow, min_hour: int, max_hour: int) -> bool:
+    """Return True when both endpoints fall cleanly within [min_hour, max_hour]."""
+    start_h = extract_local_hour(window.start_time)
+    end_h = extract_local_hour(window.end_time)
+    if start_h is None or end_h is None:
+        return False
+    return min_hour <= start_h <= end_h <= max_hour
+
+
+def _pick_cleanest_window(candidates: list[TimeWindow]) -> TimeWindow | None:
+    """Select the lowest-PM2.5 window, preferring warmer dispersion on ties."""
+    if not candidates:
+        return None
+    return min(
+        candidates,
+        key=lambda w: (
+            w.avg_pm25,
+            -(w.avg_temp_c if w.avg_temp_c is not None else 0.0),
+        ),
+    )
+
 
 def compute_hourly_windows(hourly_points: list[HourlyPm25Point]) -> HourlyWindow:
-    """Find the best and worst 2-hour outdoor windows from 24-hour forecasts.
+    """Find realistic waking-hour outdoor and ventilation windows from 24h forecasts.
+
+    Raw 24-hour minima at 12:00 AM - 4:59 AM or late night are excluded so users
+    never receive 2:00 AM walk, commute, or ventilation suggestions.
 
     Args:
         hourly_points: Ordered hourly PM2.5 (and optional temperature) points.
 
     Returns:
-        HourlyWindow containing the best outdoor window, worst smog window,
-        and the 24-hour series.
+        HourlyWindow containing waking-hour optimal/peak windows and 24h series.
     """
     if len(hourly_points) < 2:
-        single_window: TimeWindow | None = None
+        single_best: TimeWindow | None = None
+        single_worst: TimeWindow | None = None
+        single_morning: TimeWindow | None = None
+        single_afternoon: TimeWindow | None = None
+        single_vent: TimeWindow | None = None
         if len(hourly_points) == 1:
             pt = hourly_points[0]
-            single_window = TimeWindow(
+            candidate = TimeWindow(
                 start_time=pt.time,
                 end_time=pt.time,
                 avg_pm25=round(pt.pm2_5, 1),
                 avg_temp_c=round(pt.temp_c, 1) if pt.temp_c is not None else None,
             )
+            if _window_in_hours(candidate, 5, 21):
+                single_best = candidate
+            if _window_in_hours(candidate, 5, 22):
+                single_worst = candidate
+            if _window_in_hours(candidate, 5, 10):
+                single_morning = candidate
+            if _window_in_hours(candidate, 15, 20):
+                single_afternoon = candidate
+            if _window_in_hours(candidate, 6, 20):
+                single_vent = candidate
         return HourlyWindow(
-            best_outdoor_window=single_window,
-            worst_smog_window=single_window,
+            best_outdoor_window=single_best,
+            worst_smog_window=single_worst,
+            morning_window=single_morning,
+            afternoon_evening_window=single_afternoon,
+            ventilation_window_slot=single_vent,
             hourly_pm25_24h=hourly_points,
         )
 
@@ -71,18 +124,35 @@ def compute_hourly_windows(hourly_points: list[HourlyPm25Point]) -> HourlyWindow
             )
         )
 
-    best_window = min(
-        windows,
-        key=lambda w: (
-            w.avg_pm25,
-            -(w.avg_temp_c if w.avg_temp_c is not None else 0.0),
-        ),
-    )
-    worst_window = max(windows, key=lambda w: w.avg_pm25)
+    waking_outdoor = [w for w in windows if _window_in_hours(w, 5, 21)]
+    morning_candidates = [w for w in windows if _window_in_hours(w, 5, 10)]
+    afternoon_candidates = [w for w in windows if _window_in_hours(w, 15, 20)]
+    daytime_vent = [w for w in windows if _window_in_hours(w, 6, 20)]
+    midday_vent = [w for w in windows if _window_in_hours(w, 11, 16)]
+    daytime_peak = [w for w in windows if _window_in_hours(w, 5, 22)]
+
+    best_window = _pick_cleanest_window(waking_outdoor)
+    morning_window = _pick_cleanest_window(morning_candidates)
+    afternoon_evening_window = _pick_cleanest_window(afternoon_candidates)
+    worst_window = max(daytime_peak, key=lambda w: w.avg_pm25) if daytime_peak else None
+
+    vent_best_day = _pick_cleanest_window(daytime_vent)
+    vent_best_midday = _pick_cleanest_window(midday_vent)
+    ventilation_window_slot = vent_best_day
+    if (
+        vent_best_midday is not None
+        and vent_best_day is not None
+        and vent_best_midday.avg_pm25 <= VENTILATION_PM25_MAX_UG_M3
+        and vent_best_midday.avg_pm25 <= vent_best_day.avg_pm25 + 8.0
+    ):
+        ventilation_window_slot = vent_best_midday
 
     return HourlyWindow(
         best_outdoor_window=best_window,
         worst_smog_window=worst_window,
+        morning_window=morning_window,
+        afternoon_evening_window=afternoon_evening_window,
+        ventilation_window_slot=ventilation_window_slot,
         hourly_pm25_24h=hourly_points,
     )
 
@@ -115,7 +185,13 @@ def compute_tomorrow_outlook(
     tmr_avg_pm25 = sum(pt.pm2_5 for pt in tomorrow_points) / len(tomorrow_points)
     avg_naqi = calculate_naqi(PollutantReadings(pm2_5=tmr_avg_pm25)).index
 
-    peak_point = max(tomorrow_points, key=lambda pt: pt.pm2_5)
+    waking_peak_points = [
+        pt
+        for pt in tomorrow_points
+        if (hr := extract_local_hour(pt.time)) is not None and 5 <= hr <= 22
+    ]
+    peak_candidates = waking_peak_points or tomorrow_points
+    peak_point = max(peak_candidates, key=lambda pt: pt.pm2_5)
     peak_naqi = calculate_naqi(PollutantReadings(pm2_5=peak_point.pm2_5)).index
     peak_time = format_12h_time(peak_point.time)
 
@@ -222,28 +298,36 @@ def evaluate_safety_flags(
     cold_alert = _determine_cold_alert(feels_like_c)
     co_heating_warning = temp_c <= CO_HEATING_TEMP_THRESHOLD_C
 
-    best_win = hourly_window.best_outdoor_window
+    vent_win = hourly_window.ventilation_window_slot
+    if (
+        vent_win is None
+        and hourly_window.best_outdoor_window is not None
+        and _window_in_hours(hourly_window.best_outdoor_window, 6, 20)
+    ):
+        vent_win = hourly_window.best_outdoor_window
+
     reference_pm25 = (
-        best_win.avg_pm25
-        if best_win is not None
+        vent_win.avg_pm25
+        if vent_win is not None
         else (current_pm25 if current_pm25 is not None else 0.0)
     )
 
     if reference_pm25 <= VENTILATION_PM25_MAX_UG_M3:
-        if best_win is not None:
-            ventilation_window = f"{best_win.start_time} to {best_win.end_time}"
+        if vent_win is not None:
+            ventilation_window = f"{vent_win.start_time} to {vent_win.end_time}"
             readable_window = (
-                f"{format_12h_time(best_win.start_time)} – "
-                f"{format_12h_time(best_win.end_time)}"
+                f"{format_12h_time(vent_win.start_time)} – "
+                f"{format_12h_time(vent_win.end_time)}"
             )
             ventilation_guidance = (
                 f"Allow short cross-ventilation during {readable_window} "
-                f"(forecast PM2.5 ~{best_win.avg_pm25} ug/m3)."
+                f"(forecast PM2.5 ~{vent_win.avg_pm25} ug/m3)."
             )
         else:
             ventilation_window = "short_cross_ventilation"
             ventilation_guidance = (
-                "Allow short cross-ventilation while outdoor PM2.5 is <= 90 ug/m3."
+                "Allow brief daytime cross-ventilation between 12:00 PM and 4:00 PM "
+                "when outdoor PM2.5 stays <= 90 ug/m3."
             )
     else:
         ventilation_window = "keep_sealed_use_hepa"
