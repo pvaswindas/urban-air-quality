@@ -1,5 +1,27 @@
 import type { ConditionsResponse } from '../types/conditions';
 
+const POLLUTANT_DISPLAY_LABELS: Record<string, string> = {
+  pm2_5: 'PM2.5',
+  pm25: 'PM2.5',
+  pm10: 'PM10',
+  no2: 'NO2',
+  o3: 'O3',
+  so2: 'SO2',
+  co: 'CO',
+  co_mg_m3: 'CO',
+};
+
+/**
+ * Formats backend pollutant keys (e.g. `pm2_5`) into clean display labels (`PM2.5`).
+ */
+export function formatPollutantLabel(raw: string): string {
+  const normalized = raw.trim().toLowerCase();
+  return (
+    POLLUTANT_DISPLAY_LABELS[normalized] ??
+    raw.trim().replace(/_/g, '.').toUpperCase()
+  );
+}
+
 export type MetricLevelTone = 'good' | 'moderate' | 'high' | 'severe' | 'neutral';
 
 export interface PlainMetricItem {

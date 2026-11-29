@@ -1,7 +1,7 @@
 import type {
   IndoorHeatingType,
-  LanguageType,
   PersonaType,
+  RelationshipType,
   SyncedProfile,
 } from '../types/conditions';
 import type { UserProfile } from '../types/profile';
@@ -34,11 +34,37 @@ export const HEATING_LABELS: Record<IndoorHeatingType, string> = {
   wood_stove: 'Wood stove / chulha',
 };
 
-export const LANGUAGE_LABELS: Record<LanguageType, string> = {
-  en: 'EN',
-  hi: 'हिं',
-  hinglish: 'Hinglish',
-};
+export const RELATIONSHIP_OPTIONS: ReadonlyArray<{
+  value: RelationshipType;
+  label: string;
+}> = [
+  { value: 'partner', label: 'Partner' },
+  { value: 'child', label: 'Child' },
+  { value: 'parent', label: 'Parent' },
+  { value: 'grandparent', label: 'Grandparent' },
+  { value: 'brother', label: 'Brother' },
+  { value: 'sister', label: 'Sister' },
+  { value: 'relative', label: 'Relative' },
+  { value: 'roommate', label: 'Roommate' },
+  { value: 'friend', label: 'Friend' },
+  { value: 'colleague', label: 'Colleague' },
+  { value: 'caregiver', label: 'Caregiver' },
+  { value: 'other', label: 'Other' },
+];
+
+/**
+ * Formats a RelationshipType enum value into clean consumer-facing title case.
+ */
+export function formatRelationshipLabel(relationship: string): string {
+  if (relationship === 'self') {
+    return 'Self';
+  }
+  if (relationship === 'elderly') {
+    return 'Grandparent / Senior';
+  }
+  const found = RELATIONSHIP_OPTIONS.find((opt) => opt.value === relationship);
+  return found?.label ?? relationship;
+}
 
 /**
  * Returns a fresh default UserProfile without any hardcoded city fallback.
@@ -110,7 +136,7 @@ export function loadSavedProfile(): UserProfile | null {
         typeof record.hasAirPurifier === 'boolean'
           ? record.hasAirPurifier
           : defaults.hasAirPurifier,
-      language: record.language ?? defaults.language,
+      language: 'en',
     };
   } catch {
     return null;
