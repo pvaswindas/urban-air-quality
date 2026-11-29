@@ -97,7 +97,7 @@ def extract_client_ip(request: Request) -> str:
     """
     forwarded_for = request.headers.get("x-forwarded-for", "")
     if forwarded_for:
-        for raw_part in forwarded_for.split(","):
+        for raw_part in reversed(forwarded_for.split(",")):
             candidate = raw_part.strip()
             if not candidate:
                 continue
