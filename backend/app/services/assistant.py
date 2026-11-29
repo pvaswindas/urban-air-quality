@@ -31,6 +31,55 @@ _ISO_TIMESTAMP_RE = re.compile(
     r"\b\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})(?::\d{2})?(?:[+-]\d{2}:\d{2}|Z)?\b"
 )
 
+_DOMAIN_RE = re.compile(
+    r"\b("
+    r"aqi|naqi|pm2\.?5|pm10|no2|so2|o3|ozone|co|air|smog|smoke|dust|haze|pollut\w*|"
+    r"breath\w*|airway\w*|lung\w*|who|weather|wind\w*|temp\w*|humid\w*|rain\w*|fog\w*|"
+    r"mist\w*|cold\w*|chill\w*|warm\w*|heat\w*|hot|forecast\w*|sun\w*|uv|storm\w*|"
+    r"mask\w*|n95|ffp2|n99|respirator\w*|purifier\w*|hepa|filter\w*|ac|cooler\w*|"
+    r"vent\w*|window\w*|exhaust\w*|chimney\w*|heater\w*|geyser\w*|angithi|sigri|"
+    r"kangri|stove\w*|incense|coil\w*|inhaler\w*|corsi|indoor\w*|inside|outdoor\w*|"
+    r"outside|walk\w*|run\w*|jog\w*|sprint\w*|exercis\w*|workout\w*|yoga|play\w*|"
+    r"park\w*|gym\w*|school\w*|college\w*|office\w*|commut\w*|travel\w*|trip\w*|"
+    r"bike\w*|scooter\w*|two[- ]?wheeler\w*|auto|rickshaw|bus\w*|metro|car|cycl\w*|"
+    r"traffic|routine\w*|plan\w*|schedul\w*|time\w*|timing\w*|safe\w*|today|tomorrow|"
+    r"morning\w*|afternoon\w*|evening\w*|night\w*|tonight|midday|weekend\w*|weekday\w*|"
+    r"compar\w*|shift\w*|adjust\w*|health\w*|symptom\w*|cough\w*|wheez\w*|throat\w*|"
+    r"eye\w*|headache\w*|fatigu\w*|asthma\w*|copd|allerg\w*|sinus\w*|heart|pregnan\w*|"
+    r"migraine\w*|doctor\w*|emergenc\w*|hospital\w*|pet\w*|dog\w*|cat\w*|bird\w*|"
+    r"family|household|kid\w*|child\w*|baby|babies|infant\w*|toddler\w*|parent\w*|"
+    r"mom|mother|dad|father|grandparent\w*|grandma|grandpa|brother\w*|sister\w*|"
+    r"partner\w*|spouse|husband|wife|relative\w*|roommate\w*|friend\w*|colleague\w*|"
+    r"caregiver\w*|senior\w*|elder\w*|member\w*|home|house|bedroom\w*|kitchen\w*|"
+    r"city|area|neighborhood\w*|neighbourhood\w*|location\w*|place\w*|"
+    r"out|go out|step out"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_GREETING_RE = re.compile(
+    r"^(?:"
+    r"(?:hi+|hello+|hey+|heyy+|namaste|howdy|yo|gm|good\s+(?:morning|afternoon|evening|night))"
+    r"(?:\s+(?:there|vayusaathi|team|friend|everyone|all))?"
+    r"(?:\s+(?:how\s+(?:are|r)\s+(?:you|u)|what\s*'?s\s+up|whats\s+up|sup))?"
+    r"|how\s+(?:are|r)\s+(?:you|u)(?:\s+doing)?"
+    r"|what\s*'?s\s+up|whats\s+up|sup"
+    r"|(?:ok|okay|cool|great|nice|awesome)?\s*(?:thanks|thank\s+you|thx|ty)(?:\s+so\s+much)?"
+    r"|ok|okay|cool|great|nice|awesome|bye|goodbye|see\s+you|ping|test"
+    r")$"
+)
+
+_OFF_TOPIC_RE = re.compile(
+    r"\b("
+    r"python|javascript|typescript|java|c\+\+|sql|html|css|code|coding|program\w*|"
+    r"function|algorithm\w*|sort\w*|regex|debug\w*|movie\w*|film\w*|netflix|song\w*|"
+    r"music|anime|cricket|football|game\w*|recipe\w*|pasta|biryani|pizza|cake|bake\w*|"
+    r"math\w*|algebra|calculus|equation\w*|solve|capital\s+of|president|bitcoin|"
+    r"crypto|stock\w*|joke\w*|poem\w*|essay\w*|story|recommend\w*"
+    r")\b",
+    re.IGNORECASE,
+)
+
 _SYSTEM_INSTRUCTION = (
     "You are VayuSaathi, a calm, helpful urban air quality and winter health "
     "companion in India. Answer the user's question concisely in plain language "
@@ -157,14 +206,97 @@ def _match_member_name(message: str, setup: UserSetup | None) -> str | None:
                 or member.daily_role == "infant_toddler"
             ):
                 return member.name.strip()
-    if any(kw in lower_msg for kw in ("parent", "senior", "elder")):
+    if any(
+        kw in lower_msg
+        for kw in (
+            "parent",
+            "senior",
+            "elder",
+            "grandparent",
+            "grandma",
+            "grandpa",
+        )
+    ):
         for member in setup.members:
             if member.age_group == "senior" or member.relationship in {
                 "parent",
                 "elderly",
+                "grandparent",
             }:
                 return member.name.strip()
+    for rel_kw in ("brother", "sister", "partner", "friend", "colleague", "caregiver"):
+        if rel_kw in lower_msg:
+            for member in setup.members:
+                if member.relationship == rel_kw:
+                    return member.name.strip()
     return None
+
+
+def _has_domain_signal(text: str, setup: UserSetup | None) -> bool:
+    """Return True when text mentions air/weather/health/routine or saved names."""
+    if _DOMAIN_RE.search(text):
+        return True
+    if setup is not None:
+        lower_text = text.lower()
+        for member in setup.members:
+            name = member.name.strip().lower()
+            if len(name) >= 2 and name in lower_text:
+                return True
+        for place in setup.saved_places:
+            for token in (place.label.strip().lower(), place.city.strip().lower()):
+                if len(token) >= 2 and token in lower_text:
+                    return True
+    return False
+
+
+def _run_zero_token_gatekeeper(
+    *,
+    request: AssistantChatRequest,
+    conditions: ConditionsResponse,
+    setup: UserSetup | None,
+) -> AssistantChatResponse | None:
+    """Return an instant zero-token response for greetings or off-topic prompts."""
+    raw = request.message.strip()
+    if _has_domain_signal(raw, setup):
+        return None
+
+    normalized = re.sub(r"[^\w\s']", " ", raw.lower())
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    city_name = conditions.location.name.strip()
+    city_label = (
+        city_name
+        if city_name and city_name.lower() != "current location"
+        else "your area"
+    )
+    follow_ups = _default_follow_ups(setup)
+
+    if _GREETING_RE.fullmatch(normalized):
+        return AssistantChatResponse(
+            reply=(
+                f"I'm here and tracking live air in {city_label}. Ask me about "
+                "outdoor timing, today vs. tomorrow, or protection for your "
+                "household."
+            ),
+            suggested_plan=None,
+            follow_up_prompts=follow_ups,
+        )
+
+    tokens = normalized.split()
+    has_domain_history = any(
+        _has_domain_signal(turn.content, setup) for turn in request.history
+    )
+    if has_domain_history and len(tokens) <= 7 and not _OFF_TOPIC_RE.search(raw):
+        return None
+
+    return AssistantChatResponse(
+        reply=(
+            "I'm VayuSaathi — I focus specifically on live air quality, weather, "
+            f"and daily household health planning for {city_label}. Ask me about "
+            "safe outdoor windows, masks, indoor air, or today vs. tomorrow."
+        ),
+        suggested_plan=None,
+        follow_up_prompts=follow_ups,
+    )
 
 
 def _build_deterministic_assistant_reply(
@@ -378,6 +510,14 @@ async def run_assistant_chat(
     Returns:
         AssistantChatResponse with grounded reply, optional plan card, and chips.
     """
+    gatekeeper_reply = _run_zero_token_gatekeeper(
+        request=request,
+        conditions=conditions,
+        setup=setup,
+    )
+    if gatekeeper_reply is not None:
+        return gatekeeper_reply
+
     day_type = resolve_day_type(request.day_type)
     candidate_models = _build_candidate_models(primary_model, fallback_model)
     if not gemini_api_key.strip() or not candidate_models:
