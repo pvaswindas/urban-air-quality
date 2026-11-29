@@ -22,6 +22,7 @@ class Settings(BaseSettings):
         openaq_api_key: OpenAQ v3 API key (optional for health checks).
         gcp_project_id: Google Cloud project ID for Firestore.
         firestore_enabled: Whether Firestore persistence is enabled.
+        contact_email: Optional public support email exposed via /api/v1/auth/config.
     """
 
     model_config = SettingsConfigDict(
@@ -47,6 +48,7 @@ class Settings(BaseSettings):
     firebase_auth_domain: str = ""
     firebase_project_id: str = ""
     firebase_app_id: str = ""
+    contact_email: str = ""
 
 
 @lru_cache
