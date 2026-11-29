@@ -1970,4 +1970,46 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
     assertNoErrors(monitors);
   });
+
+  test('27. Privacy, Terms, Contact, and 404 fallback views navigate cleanly', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await completeOnboardingViaGuest(page, 'Pune');
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    const legalNav = isMobile
+      ? page.getByRole('navigation', { name: 'Footer links' })
+      : page.getByRole('navigation', { name: 'Legal and contact links' });
+
+    await legalNav.getByRole('button', { name: 'Privacy' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'How VayuSaathi handles your data' }),
+    ).toBeVisible();
+    await expect(page.getByText(/OpenAQ v3/i)).toBeVisible();
+
+    await legalNav.getByRole('button', { name: 'Terms' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Terms of use and safety notice' }),
+    ).toBeVisible();
+    await expect(page.getByText(/1800-116-117/)).toBeVisible();
+
+    await legalNav.getByRole('button', { name: 'Contact' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Get in touch' }),
+    ).toBeVisible();
+
+    // Unknown route renders 404 fallback with Go to Today recovery.
+    await page.goto('/does-not-exist');
+    await expect(
+      page.getByRole('heading', { name: 'Page not found' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Go to Today' }).click();
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    assertNoErrors(monitors);
+  });
 });
