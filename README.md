@@ -6,12 +6,12 @@
 
 ## Core capabilities
 
-- **Welcome & Adaptive Onboarding:** 3-step permission-first onboarding combining Firebase Google Sign-In and Guest Mode (`X-Guest-ID` with automatic guest-to-Google data migration), 1-tap GPS or unified live `City, State` autocomplete, and a 6-card Household & Pets setup (`Just me`, `With partner`, `Family with kids`, `With parents / seniors`, `Kids & parents (Joint family)`, `Roommates / PG / Hostel`, plus `Dogs`, `Cats`, `Birds`, and `Other pets`).
-- **4-View Adaptive Assistant Shell:** Responsive React shell switching cleanly across **Today**, **Day Plan**, **Places**, and **Household** (dynamically labeled **My Setup** for solo users), using a persistent desktop rail, mobile bottom navigation bar, bottom-sheet modals, plain-English pollutant/weather explainers, and 12-hour local times.
-- **Grounded Conversational Assistant:** Interactive prompt bar on **Today** and adjust trigger on **Day Plan** backed by `POST /api/v1/assistant/chat`, returning replies grounded in live conditions, 48-hour outlook, and saved routines, with realistic trade-offs, direct health-impact explanations, and 1-tap **Save to Day Plan** persistence in Firestore.
-- **48-Hour Today-vs-Tomorrow Outlook & Per-Member Routines:** Computes Tomorrow comparisons from 48-hour Open-Meteo series and evaluates **Weekday** vs. **Weekend** schedules across per-member roles (`Infant / Toddler`, commuters, students, seniors), transport modes (two-wheeler, auto-rickshaw, school bus, transit), Indian home appliances and indoor sources (`Desert Air Cooler`, `Standard Split AC`, `Incense / Mosquito Coils`, `Cloth / Surgical Mask`, HEPA purifiers, solid-fuel stoves), and pet-care guidance.
-- **Precision Location Intelligence:** Combines OpenAQ v3 ground-station telemetry with Haversine distance, Open-Meteo 48-hour air/weather forecasts, and Nominatim reverse geocoding across saved places (`Home`, `Office`, `Gym`, `School`, `Park`, `College / Daycare`, `Cafe`, `Mall`, `Custom`), non-destructive Explore Mode, concurrent Multi-Place Day Timelines, and away-from-home travel alerts (>30 km from `Home`).
-- **Instant Deterministic Quick Verdicts & 7-Day Memory:** Delivers zero-LLM `Go` / `Modify` / `Skip` decisions (`Go for a run`, `Open windows`, `Two-wheeler`, `Kids outdoor play`, `Evening walk`) alongside trailing 7-day exposure and symptom check-ins stored in Firestore Native mode.
+- **Consumer 3D Landing & Adaptive Onboarding:** Atmospheric pure CSS 3D preview showcase ([`LandingView.tsx`](frontend/src/views/LandingView.tsx)) with `Start your setup` (3-step permission-first onboarding combining Firebase Google Sign-In and Guest Mode with `X-Guest-ID` migration) and instant `Try live without setup` Guest Mode bypass, 1-tap GPS or unified `City, State` autocomplete, `Father` and `Mother` relationship chips (`RelationshipPicker.tsx`), and 6 Household & Pets options.
+- **4-View Adaptive Assistant Shell & Resilience Pages:** Responsive React shell switching across **Today**, **Day Plan**, **Places**, and **Household / My Setup**, featuring a compact 52px mobile header, bottom-sheet Location Switcher (`LocationSwitcherSheet.tsx`), zero-token **"Before you step out"** carry checklist, plain-English metric explainers, React `ErrorBoundary`, `NotFoundView` (404), **Privacy**, **Terms**, and runtime-configured **Contact** views.
+- **Realistic Waking-Hour Scheduling & User-Owned Routines:** Filters 24-hour forecasts into human waking hours (`05:00` to `21:00` general outdoor, `05:00` to `10:00` morning, `15:00` to `20:30` afternoon/evening, `06:00` to `20:00` cross-ventilation) and lets users create, edit, and remove custom daily routines directly in **Day Plan** (`UserRoutinesEditor.tsx`), synced with **Household**, `localStorage`, and Firestore.
+- **Empathetic Grounded Planning & Conversational Assistant:** Combines `POST /api/v1/plan` and `POST /api/v1/assistant/chat` (protected by a zero-token gatekeeper for greetings/off-topic prompts) to deliver tiered Good, Moderate/Poor (`"If you still go"`), and Very Poor/Severe (`"If you must step out"`) guidance with optional waking-hour alternatives, direct health-impact explanations, and 1-tap **Save to Day Plan** persistence.
+- **Precision Location Intelligence & Resilience:** Pairs OpenAQ v3 telemetry with Haversine distance, Open-Meteo 48-hour forecasts, async retries, and 15-minute `TTLCache` plus `LRUCache` stale fallbacks across saved places, concurrent Multi-Place Day Timelines, >30 km travel alerts, and offline Indian city matching (avoiding raw `lat, lon` leaks in summaries).
+- **Security Hardening & Zero-LLM Quick Verdicts:** Enforces caller-ownership checks on `/api/v1/memory/*`, ignored body `user_id` overrides on `/api/v1/plan`, 24 to 64 character one-time guest migration, rightmost `X-Forwarded-For` sliding-window rate limiting, 1 MiB bounded HTTP responses, HSTS/CSP/`Cache-Control: no-store` headers, instant deterministic `Go` / `Modify` / `Skip` Quick Verdicts, and 7-day exposure check-ins.
 
 ## Architecture
 
@@ -29,7 +29,7 @@ flowchart LR
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Readiness check reporting storage backend and configuration flags |
-| `GET` | `/api/v1/auth/config` | Public Firebase Web SDK configuration for Google Sign-In |
+| `GET` | `/api/v1/auth/config` | Public Firebase Web SDK configuration and optional runtime `contact_email` |
 | `GET` | `/api/v1/conditions` | Live or fallback CPCB NAQI, WHO comparison, weather, 48h outlook, and safety flags |
 | `POST` | `/api/v1/plan` | Household-, routine-, and gear-grounded daily safety plan (Gemini + deterministic fallback) |
 | `POST` | `/api/v1/verdict` | Instant deterministic `Go` / `Modify` / `Skip` activity verdict |
@@ -46,7 +46,7 @@ flowchart LR
 
 ## Local development
 
-Copy `.env.example` to `.env` and configure optional keys (`GEMINI_API_KEY`, `OPENAQ_API_KEY`, Firebase Web/Project settings). When optional keys are omitted, the backend runs locally using in-memory storage and deterministic rule fallbacks.
+Copy `.env.example` to `.env` and configure optional keys (`GEMINI_API_KEY`, `OPENAQ_API_KEY`, `CONTACT_EMAIL`, Firebase Web/Project settings). When optional keys are omitted, the backend runs locally using in-memory storage and deterministic rule fallbacks.
 
 ### Backend
 
@@ -69,7 +69,7 @@ Vite proxies `/api` requests to `http://localhost:8000`.
 
 ## Verification
 
-### Backend checks (69 tests, >=80% coverage)
+### Backend checks (87 tests, >=80% coverage, 86.02%)
 
 ```bash
 cd backend
@@ -79,13 +79,19 @@ cd backend
 .venv/bin/pytest --cov=app --cov-fail-under=80
 ```
 
-### Frontend production build and Playwright E2E (46 checks across desktop `1440x900` and mobile `390x844`)
+### Frontend production build and Playwright E2E (57 checks passed across desktop `1440x900` and mobile `390x844`, 1 desktop-only check skipped on mobile)
 
 ```bash
 cd frontend
 npm run build
 E2E_PORT=8001 npm run test:e2e
 ```
+
+## Documentation
+
+- [Architecture and prompt flow](docs/ARCHITECTURE_AND_PROMPT_FLOW.md): System diagram, data ingestion caches, waking-hour NAQI rules, Gemini prompt guardrails, and security architecture.
+- [GenAI usage and verification](docs/GENAI_USAGE.md): Product AI boundaries, development workflow, and human vs. AI verification summary.
+- [Project log](docs/PROJECT_LOG.md): Chronological engineering log covering Milestone 1 through Build Step 23.
 
 ## CI/CD and Cloud Run
 
