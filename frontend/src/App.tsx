@@ -48,6 +48,7 @@ import type { LocationTarget, UserProfile } from './types/profile';
 import { ContactView } from './views/ContactView';
 import { DayPlanView } from './views/DayPlanView';
 import { HouseholdView } from './views/HouseholdView';
+import { LandingView } from './views/LandingView';
 import { NotFoundView } from './views/NotFoundView';
 import { PlacesView } from './views/PlacesView';
 import { PrivacyView } from './views/PrivacyView';
@@ -140,9 +141,10 @@ export function App(): JSX.Element {
   const [profile, setProfile] = useState<UserProfile>(
     () => initialSaved ?? getDefaultProfile(),
   );
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(
+  const [showLanding, setShowLanding] = useState<boolean>(
     () => initialSaved === null,
   );
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
   const [activeView, setActiveView] = useState<AppView>(() => parseHashView());
   const [dayType, setDayType] = useState<PlanDayType>(() => {
     const day = new Date().getDay();
@@ -309,6 +311,7 @@ export function App(): JSX.Element {
             me.setup?.saved_places[0] ??
             null;
           if (me.setup !== null && fallbackPlace !== null) {
+            setShowLanding(false);
             setShowOnboarding(false);
             setActiveTarget((prev) =>
               prev ?? { kind: 'saved_place', place: fallbackPlace },
@@ -652,6 +655,7 @@ export function App(): JSX.Element {
     saveProfile(updatedProfile);
     setAccountSetup(payload.setup);
     setSavedPlaces(payload.savedPlaces);
+    setShowLanding(false);
     setShowOnboarding(false);
     handleSelectView('today');
 
@@ -699,8 +703,62 @@ export function App(): JSX.Element {
     setIsDrawerOpen(false);
     setActiveTarget(null);
     setPlan(null);
+    setShowLanding(false);
     setShowOnboarding(true);
   };
+
+  const handleOpenLanding = useCallback((): void => {
+    setIsDrawerOpen(false);
+    setShowOnboarding(false);
+    handleSelectView('today');
+    setShowLanding(true);
+  }, [handleSelectView]);
+
+  const handleStartSetup = useCallback((): void => {
+    setShowLanding(false);
+    setShowOnboarding(true);
+  }, []);
+
+  const handleTryLiveWithoutSetup = useCallback((): void => {
+    setShowLanding(false);
+    setShowOnboarding(false);
+    handleSelectView('today');
+    if (activeTarget !== null) {
+      return;
+    }
+    setGpsFallbackNotice(null);
+    setErrorMessage('');
+    setIsLoading(true);
+    const applyGuestDefaultCity = (): void => {
+      setActiveTarget({
+        kind: 'explore',
+        city: 'Bengaluru',
+        lat: 12.9716,
+        lon: 77.5946,
+        label: 'Bengaluru, Karnataka',
+      });
+      setGpsFallbackNotice(
+        'Exploring Bengaluru live. Search any city or allow location above anytime.',
+      );
+    };
+    if (!('geolocation' in navigator)) {
+      applyGuestDefaultCity();
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        applyLivePosition(
+          position.coords.latitude,
+          position.coords.longitude,
+          true,
+        );
+      },
+      () => {
+        applyGuestDefaultCity();
+      },
+      { timeout: 2500 },
+    );
+  }, [activeTarget, applyLivePosition, handleSelectView]);
 
   const handleCheckInSuccess = (updatedMemory: MemoryResponse): void => {
     setMemory(updatedMemory);
@@ -783,6 +841,17 @@ export function App(): JSX.Element {
     activeView === 'contact' ||
     activeView === 'not_found';
 
+  if (showLanding && !isStaticOrFallbackView) {
+    return (
+      <LandingView
+        hasActiveDashboard={activeTarget !== null}
+        onStartSetup={handleStartSetup}
+        onTryLiveWithoutSetup={handleTryLiveWithoutSetup}
+        onOpenView={handleSelectView}
+      />
+    );
+  }
+
   if (showOnboarding && activeTarget === null && !isStaticOrFallbackView) {
     return (
       <WelcomeFlow
@@ -808,6 +877,7 @@ export function App(): JSX.Element {
         isSoloMode={isSoloMode}
         activeTarget={activeTarget}
         onSelectView={handleSelectView}
+        onOpenLanding={handleOpenLanding}
         onOpenProfile={() => setIsDrawerOpen(true)}
       />
 
@@ -822,6 +892,7 @@ export function App(): JSX.Element {
           onSelectSavedPlace={handleSelectSavedPlace}
           onUseGeolocation={handleUseGeolocation}
           onOpenPlacesView={() => handleSelectView('places')}
+          onOpenLanding={handleOpenLanding}
           onOpenProfile={() => setIsDrawerOpen(true)}
         />
 

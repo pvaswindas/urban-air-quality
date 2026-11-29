@@ -16,6 +16,7 @@ interface TopBarProps {
   onSelectSavedPlace: (place: SavedPlace) => void;
   onUseGeolocation: () => void;
   onOpenPlacesView: () => void;
+  onOpenLanding: () => void;
   onOpenProfile: () => void;
 }
 
@@ -69,6 +70,7 @@ export function TopBar({
   onSelectSavedPlace,
   onUseGeolocation,
   onOpenPlacesView,
+  onOpenLanding,
   onOpenProfile,
 }: TopBarProps): JSX.Element {
   const {
@@ -105,24 +107,34 @@ export function TopBar({
         <div className="mx-auto max-w-5xl px-3.5 sm:px-4 lg:px-6">
           {/* Mobile (< md): compact single-row 52px header */}
           <div className="flex h-[52px] items-center justify-between gap-2 md:hidden">
-            <button
-              type="button"
-              data-testid="mobile-location-pill"
-              aria-haspopup="dialog"
-              aria-expanded={isSheetOpen}
-              onClick={() => setIsSheetOpen(true)}
-              className="inline-flex min-h-[40px] max-w-[75vw] items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.06] px-3 py-1.5 text-left text-xs font-medium text-white transition hover:border-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
-            >
-              <span
-                aria-hidden="true"
-                className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`}
-              />
-              <span className="truncate">{pillLabel}</span>
-              <ChevronDown
-                aria-hidden="true"
-                className="h-3.5 w-3.5 shrink-0 text-slate-400"
-              />
-            </button>
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenLanding}
+                aria-label="VayuSaathi overview"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-teal-400 to-emerald-500 text-[11px] font-bold text-slate-950 shadow-sm shadow-teal-500/15 transition hover:brightness-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+              >
+                VS
+              </button>
+              <button
+                type="button"
+                data-testid="mobile-location-pill"
+                aria-haspopup="dialog"
+                aria-expanded={isSheetOpen}
+                onClick={() => setIsSheetOpen(true)}
+                className="inline-flex min-h-[38px] min-w-0 max-w-full items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.06] px-3 py-1.5 text-left text-xs font-medium text-white transition hover:border-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`}
+                />
+                <span className="truncate">{pillLabel}</span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 shrink-0 text-slate-400"
+                />
+              </button>
+            </div>
 
             <button
               type="button"

@@ -25,6 +25,7 @@ interface DesktopNavProps {
   isSoloMode: boolean;
   activeTarget: LocationTarget | null;
   onSelectView: (view: AppView) => void;
+  onOpenLanding: () => void;
   onOpenProfile: () => void;
 }
 
@@ -51,6 +52,7 @@ export function DesktopNav({
   isSoloMode,
   activeTarget,
   onSelectView,
+  onOpenLanding,
   onOpenProfile,
 }: DesktopNavProps): JSX.Element {
   const {
@@ -81,7 +83,12 @@ export function DesktopNav({
     <aside className="hidden md:flex md:w-52 lg:w-60 md:shrink-0 md:flex-col md:border-r md:border-white/[0.08] md:bg-slate-950/75 md:backdrop-blur-xl">
       <div className="sticky top-0 flex h-screen flex-col justify-between p-4">
         <div className="space-y-6">
-          <div className="flex items-center gap-2.5 px-2 pt-1">
+          <button
+            type="button"
+            onClick={onOpenLanding}
+            aria-label="VayuSaathi overview"
+            className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1 text-left transition hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+          >
             <span
               aria-hidden="true"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-500 text-sm font-bold text-slate-950 shadow-md shadow-teal-500/15"
@@ -96,7 +103,7 @@ export function DesktopNav({
                 Air &amp; winter companion
               </p>
             </div>
-          </div>
+          </button>
 
           <nav aria-label="Primary navigation" className="space-y-1">
             {navItems.map((item) => {
