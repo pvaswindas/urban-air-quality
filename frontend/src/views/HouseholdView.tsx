@@ -488,9 +488,12 @@ export function HouseholdView({
       id: `act-${Date.now()}`,
       name: trimmed.slice(0, 60),
       preferred_time: actTime,
+      end_time: null,
       duration_min: actDuration,
       intensity: actIntensity,
       outdoor: actOutdoor,
+      day_type: 'daily',
+      member_name: null,
     };
     setDraft((prev) => ({
       ...prev,

@@ -19,6 +19,7 @@ import {
   fetchSavedPlaces,
   generatePlan,
   reverseGeocode,
+  saveAccountSetup,
   saveAssistantPlan,
   syncProfileToMemory,
 } from './lib/api';
@@ -34,6 +35,7 @@ import {
 import type {
   AccountResponse,
   ConditionsResponse,
+  LifestyleActivity,
   LocationCandidate,
   MemoryResponse,
   PlanDayType,
@@ -241,6 +243,17 @@ export function App(): JSX.Element {
       setIsLoading(true);
       setErrorMessage('');
 
+      const resolvedLocationLabel =
+        target.kind === 'saved_place'
+          ? `${target.place.label} · ${target.place.city}`
+          : target.kind === 'live'
+            ? target.areaName !== null && target.areaName.trim() !== ''
+              ? `${target.areaName}, ${target.city}`
+              : target.city
+            : target.label;
+
+      const activeCustomRoutines = activeProfile.customRoutines ?? [];
+
       const payload: PlanRequest = {
         ...(target.kind === 'live'
           ? { lat: target.lat, lon: target.lon }
@@ -249,8 +262,12 @@ export function App(): JSX.Element {
             : target.lat !== undefined && target.lon !== undefined
               ? { lat: target.lat, lon: target.lon }
               : { city: target.city }),
+        location_label: resolvedLocationLabel,
         persona: activeProfile.persona,
         activities: activeProfile.activities,
+        ...(activeCustomRoutines.length > 0
+          ? { custom_routines: activeCustomRoutines }
+          : {}),
         indoor_heating: activeProfile.indoorHeating,
         has_air_purifier: activeProfile.hasAirPurifier,
         language: activeProfile.language,
@@ -327,6 +344,11 @@ export function App(): JSX.Element {
                 homeLat: fallbackPlace.lat,
                 homeLon: fallbackPlace.lon,
                 onboardingCompleted: true,
+                customRoutines:
+                  me.setup?.lifestyle.activities &&
+                  me.setup.lifestyle.activities.length > 0
+                    ? me.setup.lifestyle.activities
+                    : (prev.customRoutines ?? []),
                 language: 'en',
               };
               saveProfile(hydrated);
@@ -769,6 +791,18 @@ export function App(): JSX.Element {
 
   const handleSetupSaved = (updatedAccount: AccountResponse): void => {
     setAccountSetup(updatedAccount.setup);
+    const syncedActs = updatedAccount.setup?.lifestyle.activities ?? [];
+    if (
+      JSON.stringify(profile.customRoutines ?? []) !==
+      JSON.stringify(syncedActs)
+    ) {
+      const nextProfile: UserProfile = {
+        ...profile,
+        customRoutines: syncedActs,
+      };
+      setProfile(nextProfile);
+      saveProfile(nextProfile);
+    }
     const validNames = new Set(
       (updatedAccount.setup?.members ?? []).map((m) => m.name),
     );
@@ -779,9 +813,70 @@ export function App(): JSX.Element {
       setSelectedMemberFilter(null);
     }
     if (activeTarget !== null) {
-      void fetchPlanFor(activeTarget, profile);
+      void fetchPlanFor(activeTarget, {
+        ...profile,
+        customRoutines: syncedActs,
+      });
     }
   };
+
+  const handleUpdateRoutines = useCallback(
+    (nextRoutines: LifestyleActivity[]): void => {
+      const updatedProfile: UserProfile = {
+        ...profile,
+        customRoutines: nextRoutines,
+      };
+      setProfile(updatedProfile);
+      saveProfile(updatedProfile);
+
+      const nextSetup: UserSetup =
+        accountSetup !== null
+          ? {
+              ...accountSetup,
+              lifestyle: {
+                ...accountSetup.lifestyle,
+                activities: nextRoutines,
+              },
+            }
+          : {
+              display_name:
+                profile.displayName.trim() !== ''
+                  ? profile.displayName.trim()
+                  : null,
+              language: profile.language,
+              members: [],
+              home_gear: {
+                indoor_devices: profile.hasAirPurifier ? ['hepa_purifier'] : [],
+                personal_gear: [],
+                heating_cooking: [],
+                custom_items: [],
+              },
+              lifestyle: {
+                living_setup: 'alone',
+                pets: [],
+                work_mode: 'office',
+                commute_mode: 'none',
+                wake_time: '07:00',
+                sleep_time: '23:00',
+                activities: nextRoutines,
+              },
+              saved_places: savedPlaces,
+            };
+
+      setAccountSetup(nextSetup);
+      void getAuthHeaders()
+        .then((headers) => saveAccountSetup(headers, nextSetup))
+        .then((savedAcc) => {
+          if (savedAcc.setup !== null) {
+            setAccountSetup(savedAcc.setup);
+          }
+        })
+        .catch(() => {
+          // Keep localStorage routine updates if backend sync transiently fails.
+        });
+    },
+    [accountSetup, getAuthHeaders, profile, savedPlaces],
+  );
 
   const handleOpenAssistant = useCallback((initialPrompt?: string): void => {
     setAssistantInitialPrompt(initialPrompt ?? null);
@@ -969,8 +1064,15 @@ export function App(): JSX.Element {
                       isLoading={isLoading}
                       selectedMemberFilter={selectedMemberFilter}
                       savedPlans={savedAssistantPlans}
+                      routines={
+                        (accountSetup?.lifestyle.activities.length ?? 0) > 0
+                          ? (accountSetup?.lifestyle.activities ?? [])
+                          : (profile.customRoutines ?? [])
+                      }
+                      householdMembers={accountSetup?.members ?? []}
                       onChangeDayType={setDayType}
                       onSelectMemberFilter={setSelectedMemberFilter}
+                      onUpdateRoutines={handleUpdateRoutines}
                       onGoToHousehold={() => handleSelectView('household')}
                       onOpenAssistant={handleOpenAssistant}
                       onDeleteSavedPlan={(planId) =>

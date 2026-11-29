@@ -16,8 +16,11 @@ import {
 import { ForecastStrip } from '../components/ForecastStrip';
 import { RoutinePanel } from '../components/RoutinePanel';
 import { HouseholdShield } from '../components/SafetyCards';
+import { UserRoutinesEditor } from '../components/UserRoutinesEditor';
 import type {
   ConditionsResponse,
+  HouseholdMember,
+  LifestyleActivity,
   PlanDayType,
   PlanResponse,
   ProactiveCategoryType,
@@ -36,8 +39,11 @@ interface DayPlanViewProps {
   isLoading: boolean;
   selectedMemberFilter: string | null;
   savedPlans: SavedAssistantPlan[];
+  routines: LifestyleActivity[];
+  householdMembers: HouseholdMember[];
   onChangeDayType: (dayType: PlanDayType) => void;
   onSelectMemberFilter: (memberName: string | null) => void;
+  onUpdateRoutines: (nextRoutines: LifestyleActivity[]) => void;
   onGoToHousehold: () => void;
   onOpenAssistant: (initialPrompt?: string) => void;
   onDeleteSavedPlan: (planId: string) => void;
@@ -98,8 +104,11 @@ export function DayPlanView({
   isLoading,
   selectedMemberFilter,
   savedPlans,
+  routines,
+  householdMembers,
   onChangeDayType,
   onSelectMemberFilter,
+  onUpdateRoutines,
   onGoToHousehold,
   onOpenAssistant,
   onDeleteSavedPlan,
@@ -419,10 +428,18 @@ export function DayPlanView({
         </section>
       )}
 
+      <UserRoutinesEditor
+        routines={routines}
+        members={householdMembers}
+        isLoading={isLoading}
+        onChange={onUpdateRoutines}
+      />
+
       <RoutinePanel
         plan={plan}
         displayName={profile.displayName}
         selectedMemberFilter={selectedMemberFilter}
+        hasCustomRoutines={routines.length > 0}
       />
     </div>
   );
