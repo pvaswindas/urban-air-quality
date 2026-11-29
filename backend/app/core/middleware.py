@@ -15,10 +15,26 @@ from app.core.rate_limit import check_rate_limit, extract_client_ip
 
 logger = logging.getLogger("vayusaathi.access")
 
+_CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' https://apis.google.com https://*.firebaseapp.com; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "img-src 'self' https://lh3.googleusercontent.com https://www.google.com data:; "
+    "connect-src 'self' https://*.googleapis.com https://*.firebaseapp.com "
+    "https://apis.google.com https://accounts.google.com https://www.google.com; "
+    "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; "
+    "frame-ancestors 'none'; "
+    "object-src 'none'; "
+    "base-uri 'self'"
+)
+
 _SECURITY_HEADERS: dict[str, str] = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Content-Security-Policy": _CSP_POLICY,
 }
 
 
@@ -40,6 +56,7 @@ def _resolve_rate_limit_bucket(
     if (
         path == "/api/v1/conditions"
         or path == "/api/v1/verdict"
+        or path == "/api/v1/auth/config"
         or path.startswith("/api/v1/memory")
         or path.startswith("/api/v1/account")
         or path.startswith("/api/v1/locations")
@@ -123,6 +140,8 @@ def register_middlewares(app: FastAPI) -> None:
         response.headers["X-Request-ID"] = request_id
         for header_name, header_val in _SECURITY_HEADERS.items():
             response.headers[header_name] = header_val
+        if path.startswith("/api/v1/account") or path.startswith("/api/v1/memory"):
+            response.headers["Cache-Control"] = "no-store"
 
         if path.startswith("/api/"):
             elapsed_ms = (time.monotonic() - start) * 1000.0
