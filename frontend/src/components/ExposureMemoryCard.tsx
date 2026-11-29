@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { logDailyCheckIn } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import type {
   ConditionsResponse,
   MemoryResponse,
@@ -61,6 +62,7 @@ export function ExposureMemoryCard({
   memory,
   onCheckInSuccess,
 }: ExposureMemoryCardProps): JSX.Element {
+  const { getAuthHeaders } = useAuth();
   const [outdoorMinutes, setOutdoorMinutes] = useState<number>(30);
   const [woreN95, setWoreN95] = useState<boolean>(
     conditions.safety.mask_tier === 'n95_mandatory' ||
@@ -95,14 +97,19 @@ export function ExposureMemoryCard({
     setStatusMessage('');
 
     try {
-      const updated = await logDailyCheckIn(userId, {
-        city: conditions.location.name,
-        naqi: conditions.naqi.index,
-        pm2_5: conditions.pollutants.pm2_5 ?? 0,
-        outdoor_minutes: outdoorMinutes,
-        wore_n95: woreN95,
-        symptoms,
-      });
+      const headers = await getAuthHeaders();
+      const updated = await logDailyCheckIn(
+        userId,
+        {
+          city: conditions.location.name,
+          naqi: conditions.naqi.index,
+          pm2_5: conditions.pollutants.pm2_5 ?? 0,
+          outdoor_minutes: outdoorMinutes,
+          wore_n95: woreN95,
+          symptoms,
+        },
+        headers,
+      );
       setStatusMessage(
         'Check-in saved. Refreshing your routine with 7-day memory...',
       );

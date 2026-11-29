@@ -15,7 +15,7 @@ const RISK_STYLES: Record<RiskLevelType, string> = {
 };
 
 function extractPhoneHref(entry: string): string | null {
-  const match = /(\d{3,4}-\d{3}-\d{3}|\d{3})/.exec(entry);
+  const match = /\b(1800-\d{3}-\d{3,4}|112|108|102|100)\b/.exec(entry);
   return match !== null ? `tel:${match[1].replace(/-/g, '')}` : null;
 }
 

@@ -135,10 +135,11 @@ export async function generatePlan(
 export async function fetchMemory(
   userId: string,
   signal?: AbortSignal,
+  authHeaders: Record<string, string> = {},
 ): Promise<MemoryResponse> {
   const response = await fetch(`/api/v1/memory/${encodeURIComponent(userId)}`, {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...authHeaders },
     signal,
   });
 
@@ -158,6 +159,7 @@ export async function fetchMemory(
 export async function syncProfileToMemory(
   userId: string,
   profile: SyncedProfile,
+  authHeaders: Record<string, string> = {},
 ): Promise<MemoryResponse> {
   const response = await fetch(
     `/api/v1/memory/${encodeURIComponent(userId)}/profile`,
@@ -166,6 +168,7 @@ export async function syncProfileToMemory(
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
+        ...authHeaders,
       },
       body: JSON.stringify(profile),
     },
@@ -187,6 +190,7 @@ export async function syncProfileToMemory(
 export async function logDailyCheckIn(
   userId: string,
   checkin: CheckInRequest,
+  authHeaders: Record<string, string> = {},
 ): Promise<MemoryResponse> {
   const response = await fetch(
     `/api/v1/memory/${encodeURIComponent(userId)}/checkin`,
@@ -195,6 +199,7 @@ export async function logDailyCheckIn(
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
+        ...authHeaders,
       },
       body: JSON.stringify(checkin),
     },

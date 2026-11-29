@@ -234,7 +234,6 @@ export function App(): JSX.Element {
         indoor_heating: activeProfile.indoorHeating,
         has_air_purifier: activeProfile.hasAirPurifier,
         language: activeProfile.language,
-        user_id: userId,
         day_type: dayType,
       };
 
@@ -269,24 +268,18 @@ export function App(): JSX.Element {
       return;
     }
     const controller = new AbortController();
-    void fetchMemory(userId, controller.signal)
-      .then((res) => {
-        if (!controller.signal.aborted) {
-          setMemory(res);
-        }
-      })
-      .catch(() => {
-        // Memory card degrades gracefully if offline or aborted.
-      });
-
     void getAuthHeaders()
       .then(async (headers) => {
-        const [places, me, plans] = await Promise.all([
+        const [memRes, places, me, plans] = await Promise.all([
+          fetchMemory(userId, controller.signal, headers).catch(() => null),
           fetchSavedPlaces(headers, controller.signal),
           fetchAccountMe(headers, controller.signal),
           fetchSavedAssistantPlans(headers, controller.signal).catch(() => []),
         ]);
         if (!controller.signal.aborted) {
+          if (memRes !== null) {
+            setMemory(memRes);
+          }
           setSavedPlaces(places);
           setAccountSetup(me.setup);
           setSavedAssistantPlans(plans);
@@ -615,7 +608,10 @@ export function App(): JSX.Element {
         label: nextProfile.homeCity,
       });
     }
-    void syncProfileToMemory(userId, toSyncedProfile(nextProfile))
+    void getAuthHeaders()
+      .then((headers) =>
+        syncProfileToMemory(userId, toSyncedProfile(nextProfile), headers),
+      )
       .then((res) => setMemory(res))
       .catch(() => {
         // Keep localStorage as instant cache if background sync fails.
@@ -669,7 +665,10 @@ export function App(): JSX.Element {
       });
     }
 
-    void syncProfileToMemory(userId, toSyncedProfile(updatedProfile))
+    void getAuthHeaders()
+      .then((headers) =>
+        syncProfileToMemory(userId, toSyncedProfile(updatedProfile), headers),
+      )
       .then((res) => setMemory(res))
       .catch(() => {
         // Keep localStorage as instant cache if background sync fails.

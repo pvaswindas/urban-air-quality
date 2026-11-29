@@ -17,7 +17,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import { fetchAuthConfig, migrateGuestToAccount } from './api';
-import { getOrCreateUserId } from './profile';
+import { getOrCreateUserId, rotateUserId } from './profile';
 
 interface AuthContextValue {
   isAuthEnabled: boolean;
@@ -44,7 +44,7 @@ interface AuthProviderProps {
  * Provides Firebase Google Sign-In and seamless Guest Mode identity.
  */
 export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
-  const [guestId] = useState<string>(() => getOrCreateUserId());
+  const [guestId, setGuestId] = useState<string>(() => getOrCreateUserId());
   const [firebaseAuth, setFirebaseAuth] = useState<Auth | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [isAuthEnabled, setIsAuthEnabled] = useState<boolean>(false);
@@ -123,9 +123,13 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
       const provider = new GoogleAuthProvider();
       const credential = await signInWithPopup(firebaseAuth, provider);
       const token = await credential.user.getIdToken();
-      await migrateGuestToAccount(token, guestId).catch(() => {
-        // Non-fatal if guest had no data yet.
-      });
+      await migrateGuestToAccount(token, guestId)
+        .then(() => {
+          setGuestId(rotateUserId());
+        })
+        .catch(() => {
+          // Non-fatal if guest had no data yet.
+        });
     } catch (err: unknown) {
       setAuthError(
         err instanceof Error
@@ -141,6 +145,7 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
     }
     setAuthError('');
     await signOut(firebaseAuth);
+    setGuestId(rotateUserId());
   }, [firebaseAuth]);
 
   const activeUserId =

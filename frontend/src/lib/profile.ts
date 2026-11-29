@@ -174,12 +174,12 @@ export function resetProfile(): UserProfile {
 }
 
 /**
- * Returns a stable anonymous device UUID persisted in localStorage.
+ * Returns a stable high-entropy anonymous device UUID persisted in localStorage.
  */
 export function getOrCreateUserId(): string {
   try {
     const existing = window.localStorage.getItem(USER_ID_STORAGE_KEY);
-    if (existing !== null && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) {
+    if (existing !== null && /^[a-zA-Z0-9_-]{24,64}$/.test(existing)) {
       return existing;
     }
     const generated = crypto.randomUUID();
@@ -188,6 +188,19 @@ export function getOrCreateUserId(): string {
   } catch {
     return crypto.randomUUID();
   }
+}
+
+/**
+ * Generates and persists a fresh anonymous guest UUID (used after migration or sign-out).
+ */
+export function rotateUserId(): string {
+  const generated = crypto.randomUUID();
+  try {
+    window.localStorage.setItem(USER_ID_STORAGE_KEY, generated);
+  } catch {
+    // Ignore storage quota or privacy-mode errors gracefully.
+  }
+  return generated;
 }
 
 /**
