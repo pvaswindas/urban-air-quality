@@ -234,3 +234,46 @@ async def test_plan_loads_saved_setup_and_returns_member_alerts() -> None:
     assert "USER_SETUP" in prompt_sent
     assert "Bedroom Dyson" in prompt_sent
     assert "Morning Run" in prompt_sent
+
+
+def test_father_and_mother_relationships_escalate_and_match() -> None:
+    """Verify father/mother escalate in kids_and_parents and match chat queries."""
+    from app.schemas.account import LifestyleSetup
+    from app.services.assistant import _match_member_name
+
+    weather = WeatherSnapshot(
+        temp_c=18.0,
+        feels_like_c=17.0,
+        humidity_pct=55.0,
+        wind_kph=6.0,
+        is_cold_wave=False,
+    )
+    setup = UserSetup(
+        members=[
+            HouseholdMember(
+                id="m-dad",
+                name="Rajesh",
+                relationship="father",
+                age_group="adult",
+                conditions=["none"],
+            ),
+            HouseholdMember(
+                id="m-mom",
+                name="Sunita",
+                relationship="mother",
+                age_group="adult",
+                conditions=["none"],
+            ),
+        ],
+        lifestyle=LifestyleSetup(living_setup="kids_and_parents"),
+    )
+
+    alerts = evaluate_household_alerts(
+        naqi_index=220,
+        pm2_5=96.0,
+        weather=weather,
+        setup=setup,
+    )
+    assert [a.status for a in alerts] == ["stay_indoors", "stay_indoors"]
+    assert _match_member_name("Best walk time for dad?", setup) == "Rajesh"
+    assert _match_member_name("Best walk time for mom?", setup) == "Sunita"

@@ -1851,4 +1851,123 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
     assertNoErrors(monitors);
   });
+
+  test('26. Desktop onboarding uses wide layout with Father/Mother and 768x880 tablet has no TopBar/chip clipping', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Desktop and 768px tablet layout test');
+    const monitors = attachMonitors(page);
+
+    // 1. Desktop (1440x900) onboarding Step 3 uses wide layout and Father/Mother chips.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Continue as Guest' }).click();
+    await page.locator('#welcome-location-search').fill('Pune');
+    const puneCandidate = page
+      .locator('[role="listbox"] [role="option"] button')
+      .filter({ hasText: /Pune/i })
+      .first();
+    await expect(puneCandidate).toBeVisible({ timeout: 10_000 });
+    await puneCandidate.click();
+
+    await expect(
+      page.getByRole('heading', { name: 'Who are you planning for?' }),
+    ).toBeVisible();
+    const cardBox = await page
+      .locator('[role="dialog"] > div')
+      .first()
+      .boundingBox();
+    expect(cardBox).not.toBeNull();
+    expect(cardBox!.width).toBeGreaterThan(640);
+
+    await page
+      .getByRole('button', { name: /With parents \/ seniors/i })
+      .click();
+    const relGroup = page.getByRole('group', { name: 'Relationship' });
+    await expect(
+      relGroup.getByRole('button', { name: 'Father', exact: true }),
+    ).toBeVisible();
+    await expect(
+      relGroup.getByRole('button', { name: 'Mother', exact: true }),
+    ).toBeVisible();
+    await expect(
+      relGroup.getByRole('button', { name: 'Parent', exact: true }),
+    ).toHaveCount(0);
+
+    await page.locator('#welcome-member-name').fill('Lakshmi');
+    await relGroup.getByRole('button', { name: 'Mother', exact: true }).click();
+    await page.getByRole('button', { name: '+ Add member' }).click();
+    await expect(page.getByText('Lakshmi (Mother)')).toBeVisible();
+
+    const finishPlanPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Start my assistant' }).click();
+    expect((await finishPlanPromise).status()).toBe(200);
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    // 2. Tablet (768x880) viewport: TopBar controls and AssistantBar chips do not overlap or clip.
+    await page.setViewportSize({ width: 768, height: 880 });
+    await page.waitForTimeout(200);
+
+    const tabletOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(tabletOverflow.scrollWidth).toBeLessThanOrEqual(
+      tabletOverflow.innerWidth + 1,
+    );
+
+    const header = page.locator('header');
+    const exploreBtn = header.getByRole('button', { name: 'Explore' });
+    const nearMeBtn = header.getByRole('button', { name: 'Near me' });
+    const managePlacesBtn = header.getByRole('button', {
+      name: 'Manage places',
+    });
+    const exploreBox = await exploreBtn.boundingBox();
+    const nearMeBox = await nearMeBtn.boundingBox();
+    const manageBox = await managePlacesBtn.boundingBox();
+
+    expect(exploreBox).not.toBeNull();
+    expect(nearMeBox).not.toBeNull();
+    expect(manageBox).not.toBeNull();
+
+    for (const box of [exploreBox!, nearMeBox!, manageBox!]) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(768);
+    }
+    expect(exploreBox!.x + exploreBox!.width).toBeLessThanOrEqual(
+      nearMeBox!.x + 1,
+    );
+
+    const signInBtn = header.getByRole('button', {
+      name: 'Sign in with Google',
+    });
+    if ((await signInBtn.count()) > 0 && (await signInBtn.isVisible())) {
+      const signInBox = await signInBtn.boundingBox();
+      expect(signInBox).not.toBeNull();
+      expect(signInBox!.x + signInBox!.width).toBeLessThanOrEqual(768);
+      expect(nearMeBox!.x + nearMeBox!.width).toBeLessThanOrEqual(
+        signInBox!.x + 1,
+      );
+    }
+
+    const assistantBar = page.locator(
+      'section[aria-label="Ask VayuSaathi assistant"]',
+    );
+    const chips = assistantBar.locator('div.flex-wrap button');
+    const chipCount = await chips.count();
+    expect(chipCount).toBeGreaterThanOrEqual(3);
+    for (let i = 0; i < chipCount; i += 1) {
+      const chipBox = await chips.nth(i).boundingBox();
+      expect(chipBox).not.toBeNull();
+      expect(chipBox!.x).toBeGreaterThanOrEqual(0);
+      expect(chipBox!.x + chipBox!.width).toBeLessThanOrEqual(768);
+    }
+
+    assertNoErrors(monitors);
+  });
 });
