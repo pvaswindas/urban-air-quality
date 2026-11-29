@@ -137,7 +137,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     assertNoErrors(monitors);
   });
 
-  test('3. City & Language Switching triggers fresh 200 OK plans', async ({
+  test('3. City switching triggers fresh 200 OK plans without language toggle', async ({
     page,
   }) => {
     const monitors = attachMonitors(page);
@@ -145,6 +145,10 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await page.goto('/');
     await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    await expect(
+      page.getByRole('button', { name: 'Hinglish' }),
+    ).toHaveCount(0);
 
     const cityPlanPromise = page.waitForResponse(
       (res) =>
@@ -163,26 +167,6 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await expect(
       page.getByRole('heading', { name: /Shimla/i }),
     ).toBeVisible({ timeout: 20_000 });
-
-    const hinglishPromise = page.waitForResponse(
-      (res) =>
-        res.url().includes('/api/v1/plan') &&
-        res.request().method() === 'POST',
-    );
-    await page.getByRole('button', { name: 'Hinglish' }).click();
-    const hinglishRes = await hinglishPromise;
-    expect(hinglishRes.status()).toBe(200);
-    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 20_000 });
-
-    const enPromise = page.waitForResponse(
-      (res) =>
-        res.url().includes('/api/v1/plan') &&
-        res.request().method() === 'POST',
-    );
-    await page.getByRole('button', { name: 'EN', exact: true }).click();
-    const enRes = await enPromise;
-    expect(enRes.status()).toBe(200);
-    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 20_000 });
 
     assertNoErrors(monitors);
   });
@@ -422,17 +406,18 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
-    const langPromise = page.waitForResponse(
+    await page.locator('#topbar-city-search').fill('Jaipur');
+    const citySwitchPromise = page.waitForResponse(
       (res) =>
         res.url().includes('/api/v1/plan') &&
         res.request().method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Hinglish' }).click();
+    await page.getByRole('button', { name: 'Explore' }).click();
     await expect(page.locator('.skeleton-shimmer').first()).toBeVisible({
       timeout: 5_000,
     });
-    const langRes = await langPromise;
-    expect(langRes.status()).toBe(200);
+    const citySwitchRes = await citySwitchPromise;
+    expect(citySwitchRes.status()).toBe(200);
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 20_000 });
 
     const bodyText = await page.locator('body').innerText();
@@ -1474,6 +1459,171 @@ test.describe('VayuSaathi live E2E journeys', () => {
     expect(finalOverflow.scrollWidth).toBeLessThanOrEqual(
       finalOverflow.innerWidth + 1,
     );
+
+    assertNoErrors(monitors);
+  });
+
+  test('24. Step 18 English-only polish, gatekeeper chat, Brother/Sister relationships, and Default saved place', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await completeOnboardingViaGuest(page, 'Pune');
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    // Verify no Hinglish switcher, no PM2_5 underscore, and no Open-Meteo text in UI.
+    await expect(page.getByRole('button', { name: 'Hinglish' })).toHaveCount(0);
+    const todayText = await page.locator('body').innerText();
+    expect(todayText).not.toContain('Hinglish');
+    expect(todayText).not.toContain('PM2_5');
+    expect(todayText).not.toContain('pm2_5');
+    expect(todayText).not.toContain('Open-Meteo');
+
+    // Verify no Myth-busters section on Day Plan.
+    await navigateToView(page, isMobile, 'Day Plan');
+    await expect(
+      page.getByRole('heading', { name: /safe.*routine/i }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByRole('heading', { name: /Myth-busters/i }),
+    ).toHaveCount(0);
+    const planText = await page.locator('body').innerText();
+    expect(planText).not.toContain('Myth-busters');
+    expect(planText).not.toContain('Open-Meteo');
+
+    // Return to Today and test zero-token gatekeeper in AssistantDrawer.
+    await navigateToView(page, isMobile, 'Today');
+    const openChatBtn = page.getByRole('button', { name: 'Open chat' });
+    await expect(openChatBtn).toBeVisible({ timeout: 10_000 });
+    await openChatBtn.click();
+
+    const dialog = page.getByRole('dialog', { name: 'Ask VayuSaathi' });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+
+    const followUpInput = dialog.getByLabel('Follow-up message');
+    await followUpInput.fill('Hey, how are you?');
+    const greetingPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/assistant/chat') &&
+        res.request().method() === 'POST',
+    );
+    await dialog.getByRole('button', { name: 'Send message' }).click();
+    expect((await greetingPromise).status()).toBe(200);
+    await expect(
+      dialog.getByText(/tracking live air/i),
+    ).toBeVisible({ timeout: 10_000 });
+
+    await followUpInput.fill('Tell me a movie recommendation');
+    const offtopicPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/assistant/chat') &&
+        res.request().method() === 'POST',
+    );
+    await dialog.getByRole('button', { name: 'Send message' }).click();
+    expect((await offtopicPromise).status()).toBe(200);
+    await expect(
+      dialog.getByText(/focus specifically on live air quality/i),
+    ).toBeVisible({ timeout: 10_000 });
+
+    await dialog.getByRole('button', { name: 'Close assistant' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // Add Brother and Sister members and persist setup.
+    await navigateToView(page, isMobile, /My Setup|Household/i);
+    await page.getByRole('button', { name: 'Add family member' }).click();
+    await page.locator('#member-name').fill('Rohan');
+    await page.locator('#member-rel').selectOption('brother');
+    await page.locator('#member-age-group').selectOption('adult');
+    await page.getByRole('button', { name: '+ Add member' }).click();
+
+    await page.locator('#member-name').fill('Meera');
+    await page.locator('#member-rel').selectOption('sister');
+    await page.locator('#member-age-group').selectOption('adult');
+    await page.getByRole('button', { name: '+ Add member' }).click();
+
+    const saveSetupPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/setup') &&
+        res.request().method() === 'PUT',
+    );
+    await page
+      .getByRole('button', { name: 'Save setup & refresh plan' })
+      .click();
+    expect((await saveSetupPromise).status()).toBe(200);
+
+    // Add two saved places and mark the second one as Default.
+    await navigateToView(page, isMobile, 'Places');
+    await page.locator('#place-autocomplete').fill('Pune');
+    const puneCand = page
+      .locator('[role="listbox"] [role="option"] button')
+      .filter({ hasText: /Pune/i })
+      .first();
+    await expect(puneCand).toBeVisible({ timeout: 10_000 });
+    await puneCand.click();
+    await page.locator('#place-label').fill('Home');
+    const saveFirstPlace = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/places') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save place' }).click();
+    expect((await saveFirstPlace).status()).toBe(200);
+
+    await page.locator('#place-autocomplete').fill('Mumbai');
+    const mumbaiCand = page
+      .locator('[role="listbox"] [role="option"] button')
+      .filter({ hasText: /Mumbai/i })
+      .first();
+    await expect(mumbaiCand).toBeVisible({ timeout: 10_000 });
+    await mumbaiCand.click();
+    await page.locator('#place-label').fill('Office');
+    await page.locator('#place-category').selectOption('office');
+    const saveSecondPlace = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/places') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save place' }).click();
+    expect((await saveSecondPlace).status()).toBe(200);
+
+    const setDefaultBtn = page.getByRole('button', {
+      name: 'Set Office as default',
+    });
+    await expect(setDefaultBtn).toBeVisible({ timeout: 10_000 });
+    const setDefaultPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/places/') &&
+        res.request().method() === 'PUT',
+    );
+    await setDefaultBtn.click();
+    expect((await setDefaultPromise).status()).toBe(200);
+    await expect(page.getByText('Default', { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Set Office as default' }),
+    ).toHaveCount(0);
+
+    // Reload and verify Brother, Sister, and Default Office persist cleanly.
+    await page.reload();
+    await expect(page.getByText('Default', { exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(
+      page.getByRole('button', { name: 'Set Home as default' }),
+    ).toBeVisible();
+
+    await navigateToView(page, isMobile, /Household|My Setup/i);
+    await expect(page.getByText('Rohan (Brother · adult)')).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText('Meera (Sister · adult)')).toBeVisible();
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
 
     assertNoErrors(monitors);
   });
