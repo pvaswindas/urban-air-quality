@@ -319,7 +319,10 @@ def _evaluate_member_alert(
     is_senior = (
         member.age_group == "senior"
         or member.relationship in {"elderly", "grandparent"}
-        or (living_setup == "kids_and_parents" and member.relationship == "parent")
+        or (
+            living_setup == "kids_and_parents"
+            and member.relationship in {"parent", "father", "mother"}
+        )
     )
     is_child = member.age_group == "child"
     is_outdoor_worker = member.daily_role == "outdoor_worker"

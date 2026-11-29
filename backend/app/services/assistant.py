@@ -239,6 +239,14 @@ def _match_member_name(message: str, setup: UserSetup | None) -> str | None:
                 or member.daily_role == "infant_toddler"
             ):
                 return member.name.strip()
+    if any(kw in lower_msg for kw in ("father", "dad")):
+        for member in setup.members:
+            if member.relationship in {"father", "parent"}:
+                return member.name.strip()
+    if any(kw in lower_msg for kw in ("mother", "mom")):
+        for member in setup.members:
+            if member.relationship in {"mother", "parent"}:
+                return member.name.strip()
     if any(
         kw in lower_msg
         for kw in (
@@ -253,6 +261,8 @@ def _match_member_name(message: str, setup: UserSetup | None) -> str | None:
         for member in setup.members:
             if member.age_group == "senior" or member.relationship in {
                 "parent",
+                "father",
+                "mother",
                 "elderly",
                 "grandparent",
             }:
