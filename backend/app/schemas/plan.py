@@ -26,6 +26,33 @@ IndoorHeatingType = Literal[
 LanguageType = Literal["en", "hi", "hinglish"]
 RiskLevelType = Literal["low", "moderate", "high", "severe"]
 PlanDayType = Literal["weekday", "weekend"]
+RoutineScheduleDayType = Literal["weekday", "weekend", "daily"]
+
+
+class PlanRoutineItem(BaseModel):
+    """User-defined daily routine item submitted directly with PlanRequest.
+
+    Attributes:
+        id: Optional routine identifier.
+        name: Routine or activity label (max 60 chars).
+        preferred_time: Preferred start time in HH:MM format.
+        end_time: Optional end time in HH:MM format.
+        duration_min: Duration in minutes (5-480).
+        intensity: Exertion intensity.
+        outdoor: True when performed outdoors.
+        day_type: Schedule applicability (daily, weekday, or weekend).
+        member_name: Optional associated household member name.
+    """
+
+    id: str = ""
+    name: str = Field(max_length=60)
+    preferred_time: str = "07:30"
+    end_time: str | None = None
+    duration_min: int = Field(default=30, ge=5, le=480)
+    intensity: Literal["low", "moderate", "high"] = "moderate"
+    outdoor: bool = True
+    day_type: RoutineScheduleDayType = "daily"
+    member_name: str | None = Field(default=None, max_length=50)
 
 
 class PlanRequest(BaseModel):
@@ -35,8 +62,10 @@ class PlanRequest(BaseModel):
         city: Optional city name to geocode.
         lat: Optional latitude in decimal degrees (-90 to 90).
         lon: Optional longitude in decimal degrees (-180 to 180).
+        location_label: Optional human-readable place/area label from client UI.
         persona: Household or individual risk profile.
         activities: Optional list of planned daily activities (max 5).
+        custom_routines: Optional user-owned routine items with chosen time windows.
         indoor_heating: Primary indoor heating or water-heating appliance.
         has_air_purifier: Whether the household has an ozone-free HEPA purifier.
         language: Preferred output language for user-facing text.
@@ -47,8 +76,10 @@ class PlanRequest(BaseModel):
     city: str | None = None
     lat: float | None = Field(default=None, ge=-90.0, le=90.0)
     lon: float | None = Field(default=None, ge=-180.0, le=180.0)
+    location_label: str | None = Field(default=None, max_length=100)
     persona: PersonaType = "general"
     activities: list[str] = Field(default_factory=list, max_length=5)
+    custom_routines: list[PlanRoutineItem] | None = Field(default=None, max_length=8)
     indoor_heating: IndoorHeatingType = "none"
     has_air_purifier: bool = False
     language: LanguageType = "en"

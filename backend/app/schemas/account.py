@@ -212,17 +212,23 @@ class LifestyleActivity(BaseModel):
         id: Client-generated activity identifier.
         name: Activity description (max 60 chars).
         preferred_time: Preferred start time in HH:MM format.
+        end_time: Optional end time in HH:MM format.
         duration_min: Duration in minutes (5-480).
         intensity: Physical exertion intensity.
         outdoor: True when performed outdoors.
+        day_type: Schedule applicability (daily, weekday, or weekend).
+        member_name: Optional household member name tied to this routine.
     """
 
     id: str
     name: str = Field(max_length=60)
     preferred_time: str = "07:30"
+    end_time: str | None = None
     duration_min: int = Field(default=30, ge=5, le=480)
     intensity: Literal["low", "moderate", "high"] = "moderate"
     outdoor: bool = True
+    day_type: RoutineDayType = "daily"
+    member_name: str | None = Field(default=None, max_length=50)
 
 
 class LifestyleSetup(BaseModel):

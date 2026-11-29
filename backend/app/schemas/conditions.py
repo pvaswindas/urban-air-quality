@@ -116,16 +116,22 @@ class TimeWindow(BaseModel):
 
 
 class HourlyWindow(BaseModel):
-    """24-hour PM2.5 trend and optimal/worst outdoor windows.
+    """24-hour PM2.5 trend and optimal/worst human waking-hour outdoor windows.
 
     Attributes:
-        best_outdoor_window: Lowest-PM2.5 2-hour window in the next 24 hours.
-        worst_smog_window: Highest-PM2.5 2-hour window in the next 24 hours.
+        best_outdoor_window: Cleanest 2-hour waking window (05:00-21:00).
+        worst_smog_window: Highest-PM2.5 2-hour waking window (05:00-22:00).
+        morning_window: Cleanest 2-hour morning window (05:00-10:00).
+        afternoon_evening_window: Cleanest 2-hour afternoon/evening slot (15:00-20:30).
+        ventilation_window_slot: Cleanest 2-hour daytime air-out slot (06:00-20:00).
         hourly_pm25_24h: Hourly PM2.5 forecast series for the next 24 hours.
     """
 
     best_outdoor_window: TimeWindow | None = None
     worst_smog_window: TimeWindow | None = None
+    morning_window: TimeWindow | None = None
+    afternoon_evening_window: TimeWindow | None = None
+    ventilation_window_slot: TimeWindow | None = None
     hourly_pm25_24h: list[HourlyPm25Point]
 
 
