@@ -11,6 +11,8 @@ RelationshipType = Literal[
     "self",
     "partner",
     "child",
+    "father",
+    "mother",
     "parent",
     "grandparent",
     "brother",

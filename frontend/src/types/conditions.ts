@@ -275,6 +275,8 @@ export type RelationshipType =
   | 'self'
   | 'partner'
   | 'child'
+  | 'father'
+  | 'mother'
   | 'parent'
   | 'grandparent'
   | 'brother'
