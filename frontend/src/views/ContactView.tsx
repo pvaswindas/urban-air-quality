@@ -1,20 +1,25 @@
-import { Copy, Check, Mail } from 'lucide-react';
+import { Check, Copy, ExternalLink, Mail } from 'lucide-react';
 import { useState } from 'react';
+import { useAuth } from '../lib/auth';
 
 interface ContactViewProps {
   onGoToToday: () => void;
 }
 
 const SAFE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const GITHUB_ISSUES_URL =
+  'https://github.com/pvaswindas/urban-air-quality/issues';
 
 /**
- * Env-driven Contact view reading VITE_CONTACT_EMAIL without hardcoded addresses.
+ * Contact view resolving support email from runtime backend config (/api/v1/auth/config),
+ * with a clean GitHub Issues fallback when no support email is configured.
  */
 export function ContactView({ onGoToToday }: ContactViewProps): JSX.Element {
+  const { contactEmail: runtimeEmail } = useAuth();
   const [copied, setCopied] = useState<boolean>(false);
 
-  const rawEmail = (import.meta.env.VITE_CONTACT_EMAIL ?? '').trim();
-  const contactEmail = SAFE_EMAIL_RE.test(rawEmail) ? rawEmail : '';
+  const trimmedRuntime = runtimeEmail.trim();
+  const contactEmail = SAFE_EMAIL_RE.test(trimmedRuntime) ? trimmedRuntime : '';
 
   const handleCopyEmail = async (): Promise<void> => {
     if (contactEmail === '') {
@@ -104,12 +109,25 @@ export function ContactView({ onGoToToday }: ContactViewProps): JSX.Element {
           </div>
         </div>
       ) : (
-        <div className="rounded-2xl border border-white/10 bg-slate-950/60 p-4 text-sm text-slate-300">
-          Support email is not configured in this environment. Set{' '}
-          <code className="rounded bg-white/10 px-1.5 py-0.5 text-xs text-teal-200">
-            VITE_CONTACT_EMAIL
-          </code>{' '}
-          when building the frontend to display a contact address here.
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-slate-950/60 p-4 text-sm text-slate-300">
+          <div className="space-y-1">
+            <p className="font-semibold text-white">
+              Report an issue or send feedback
+            </p>
+            <p className="text-xs leading-relaxed text-slate-400">
+              Reach the maintainers directly on the VayuSaathi GitHub issue
+              tracker for bug reports, sensor mismatches, or general questions.
+            </p>
+          </div>
+          <a
+            href={GITHUB_ISSUES_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-teal-400 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+          >
+            <span>Open GitHub Issues</span>
+            <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+          </a>
         </div>
       )}
     </section>
