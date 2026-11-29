@@ -10,7 +10,15 @@ import {
 import { useAuth } from '../lib/auth';
 import type { LocationTarget } from '../types/profile';
 
-export type AppView = 'today' | 'plan' | 'places' | 'household';
+export type AppView =
+  | 'today'
+  | 'plan'
+  | 'places'
+  | 'household'
+  | 'privacy'
+  | 'terms'
+  | 'contact'
+  | 'not_found';
 
 interface DesktopNavProps {
   activeView: AppView;
@@ -182,6 +190,31 @@ export function DesktopNav({
               </div>
             )}
           </div>
+
+          <nav
+            aria-label="Legal and contact links"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pt-1 text-[11px] text-slate-400"
+          >
+            {(
+              [
+                ['privacy', 'Privacy'],
+                ['terms', 'Terms'],
+                ['contact', 'Contact'],
+              ] as const
+            ).map(([viewKey, linkLabel]) => (
+              <button
+                key={viewKey}
+                type="button"
+                aria-current={activeView === viewKey ? 'page' : undefined}
+                onClick={() => onSelectView(viewKey)}
+                className={`transition hover:text-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
+                  activeView === viewKey ? 'font-semibold text-teal-300' : ''
+                }`}
+              >
+                {linkLabel}
+              </button>
+            ))}
+          </nav>
         </div>
       </div>
     </aside>

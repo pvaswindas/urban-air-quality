@@ -45,22 +45,35 @@ import type {
   UserSetup,
 } from './types/conditions';
 import type { LocationTarget, UserProfile } from './types/profile';
+import { ContactView } from './views/ContactView';
 import { DayPlanView } from './views/DayPlanView';
 import { HouseholdView } from './views/HouseholdView';
+import { NotFoundView } from './views/NotFoundView';
 import { PlacesView } from './views/PlacesView';
+import { PrivacyView } from './views/PrivacyView';
+import { TermsView } from './views/TermsView';
 import { TodayView } from './views/TodayView';
 
 function parseHashView(): AppView {
+  const path = window.location.pathname;
+  if (path !== '/' && path !== '/index.html') {
+    return 'not_found';
+  }
   const raw = window.location.hash.replace(/^#/, '').toLowerCase();
+  if (raw === '' || raw === 'today') {
+    return 'today';
+  }
   if (
-    raw === 'today' ||
     raw === 'plan' ||
     raw === 'places' ||
-    raw === 'household'
+    raw === 'household' ||
+    raw === 'privacy' ||
+    raw === 'terms' ||
+    raw === 'contact'
   ) {
     return raw;
   }
-  return 'today';
+  return 'not_found';
 }
 
 function getAmbientGlowClass(naqiIndex: number | undefined): string {
@@ -206,7 +219,12 @@ export function App(): JSX.Element {
   const handleSelectView = useCallback((view: AppView): void => {
     setActiveView(view);
     const targetHash = `#${view}`;
-    if (window.location.hash !== targetHash) {
+    if (
+      window.location.pathname !== '/' &&
+      window.location.pathname !== '/index.html'
+    ) {
+      window.history.replaceState(null, '', `/${targetHash}`);
+    } else if (window.location.hash !== targetHash) {
       window.location.hash = targetHash;
     }
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -759,7 +777,13 @@ export function App(): JSX.Element {
   const isSoloMode =
     livingSetup === 'alone' && members.length <= 1 && !hasOtherMembers;
 
-  if (showOnboarding && activeTarget === null) {
+  const isStaticOrFallbackView =
+    activeView === 'privacy' ||
+    activeView === 'terms' ||
+    activeView === 'contact' ||
+    activeView === 'not_found';
+
+  if (showOnboarding && activeTarget === null && !isStaticOrFallbackView) {
     return (
       <WelcomeFlow
         initialLanguage={profile.language}
@@ -821,7 +845,15 @@ export function App(): JSX.Element {
               </div>
             )}
 
-            {isLoading && (plan === null || activeView === 'today') ? (
+            {activeView === 'privacy' ? (
+              <PrivacyView onGoToToday={() => handleSelectView('today')} />
+            ) : activeView === 'terms' ? (
+              <TermsView onGoToToday={() => handleSelectView('today')} />
+            ) : activeView === 'contact' ? (
+              <ContactView onGoToToday={() => handleSelectView('today')} />
+            ) : activeView === 'not_found' ? (
+              <NotFoundView onGoToToday={() => handleSelectView('today')} />
+            ) : isLoading && (plan === null || activeView === 'today') ? (
               <div className="space-y-6">
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                   <div className="skeleton-shimmer h-64 rounded-2xl border border-white/10 lg:col-span-5" />
@@ -911,7 +943,7 @@ export function App(): JSX.Element {
         </main>
 
         <footer className="border-t border-white/[0.08] bg-slate-950/80 pb-20 md:pb-0">
-          <div className="mx-auto max-w-5xl px-4 py-4 sm:px-6">
+          <div className="mx-auto flex max-w-5xl flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <p className="text-xs leading-relaxed text-slate-400">
               <strong className="font-semibold text-slate-200">
                 Not medical advice:
@@ -920,6 +952,32 @@ export function App(): JSX.Element {
               only. Consult a qualified doctor for active breathing symptoms,
               pregnancy, young children, or chronic lung or heart conditions.
             </p>
+            <nav
+              aria-label="Footer links"
+              className="flex shrink-0 items-center gap-4 text-xs text-slate-400"
+            >
+              <button
+                type="button"
+                onClick={() => handleSelectView('privacy')}
+                className="transition hover:text-teal-300"
+              >
+                Privacy
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectView('terms')}
+                className="transition hover:text-teal-300"
+              >
+                Terms
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectView('contact')}
+                className="transition hover:text-teal-300"
+              >
+                Contact
+              </button>
+            </nav>
           </div>
         </footer>
       </div>
@@ -930,7 +988,7 @@ export function App(): JSX.Element {
         onSelectView={handleSelectView}
       />
 
-      {showOnboarding && (
+      {showOnboarding && !isStaticOrFallbackView && (
         <WelcomeFlow
           initialLanguage={profile.language}
           initialProfile={profile}
@@ -946,6 +1004,7 @@ export function App(): JSX.Element {
         onClose={() => setIsDrawerOpen(false)}
         onSave={handleSaveProfile}
         onReset={handleResetProfile}
+        onNavigate={handleSelectView}
       />
 
       <PlacesModal

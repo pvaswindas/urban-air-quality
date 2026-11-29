@@ -7,6 +7,7 @@ import {
 } from '../lib/profile';
 import type { IndoorHeatingType, PersonaType } from '../types/conditions';
 import type { UserProfile } from '../types/profile';
+import type { AppView } from './DesktopNav';
 
 interface ProfileDrawerProps {
   isOpen: boolean;
@@ -14,6 +15,7 @@ interface ProfileDrawerProps {
   onClose: () => void;
   onSave: (updated: UserProfile) => void;
   onReset: () => void;
+  onNavigate?: (view: AppView) => void;
 }
 
 /**
@@ -25,6 +27,7 @@ export function ProfileDrawer({
   onClose,
   onSave,
   onReset,
+  onNavigate,
 }: ProfileDrawerProps): JSX.Element | null {
   const {
     isAuthEnabled,
@@ -346,6 +349,30 @@ export function ProfileDrawer({
             />
             Household has an ozone-free HEPA air purifier
           </label>
+
+          {onNavigate !== undefined && (
+            <div className="flex flex-wrap items-center gap-3 border-t border-white/10 pt-4 text-xs text-slate-400">
+              {(
+                [
+                  ['privacy', 'Privacy'],
+                  ['terms', 'Terms'],
+                  ['contact', 'Contact'],
+                ] as const
+              ).map(([viewKey, linkLabel]) => (
+                <button
+                  key={viewKey}
+                  type="button"
+                  onClick={() => {
+                    onNavigate(viewKey);
+                    onClose();
+                  }}
+                  className="font-medium transition hover:text-teal-300"
+                >
+                  {linkLabel}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-between border-t border-white/10 px-5 py-4">
