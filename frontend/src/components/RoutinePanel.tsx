@@ -14,23 +14,6 @@ const RISK_STYLES: Record<RiskLevelType, string> = {
   severe: 'border-rose-400/40 bg-rose-500/15 text-rose-300',
 };
 
-function getMythTeaser(fact: string): string {
-  const lower = fact.toLowerCase();
-  if (lower.includes('cloth') || lower.includes('surgical')) {
-    return 'Myth: A cloth or surgical mask protects against winter smog.';
-  }
-  if (lower.includes('houseplant')) {
-    return 'Myth: Indoor houseplants clean PM2.5 pollution from a room.';
-  }
-  if (lower.includes('bucket of water')) {
-    return 'Myth: Placing a bucket of water beside a lit angithi absorbs CO.';
-  }
-  if (lower.includes('pulse oximeter')) {
-    return 'Myth: A finger pulse oximeter detects carbon monoxide poisoning.';
-  }
-  return 'Tap to reveal the evidence-backed air & winter safety fact.';
-}
-
 function extractPhoneHref(entry: string): string | null {
   const match = /(\d{3,4}-\d{3}-\d{3}|\d{3})/.exec(entry);
   return match !== null ? `tel:${match[1].replace(/-/g, '')}` : null;
@@ -64,7 +47,7 @@ function buildSafetyBriefText(plan: PlanResponse): string {
 
 /**
  * Interactive daily routine panel with check-off progress bar, indoor defense
- * checklist, 3D flip myth-buster cards, and clickable Indian emergency numbers.
+ * checklist, and clickable Indian emergency numbers.
  */
 export function RoutinePanel({
   plan,
@@ -74,7 +57,6 @@ export function RoutinePanel({
   const [completedSlots, setCompletedSlots] = useState<Record<string, boolean>>(
     {},
   );
-  const [flippedMyths, setFlippedMyths] = useState<Record<number, boolean>>({});
   const [copiedBrief, setCopiedBrief] = useState<boolean>(false);
 
   const handleCopyBrief = async (): Promise<void> => {
@@ -106,10 +88,6 @@ export function RoutinePanel({
 
   const toggleSlot = (key: string): void => {
     setCompletedSlots((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const toggleMyth = (idx: number): void => {
-    setFlippedMyths((prev) => ({ ...prev, [idx]: !prev[idx] }));
   };
 
   const greeting =
@@ -237,86 +215,30 @@ export function RoutinePanel({
         </div>
       </section>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section
-          aria-labelledby="indoor-defense-heading"
-          className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
+      <section
+        aria-labelledby="indoor-defense-heading"
+        className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
+      >
+        <h3
+          id="indoor-defense-heading"
+          className="text-base font-semibold text-white"
         >
-          <h3
-            id="indoor-defense-heading"
-            className="text-base font-semibold text-white"
-          >
-            Indoor defense
-          </h3>
-          <ul className="mt-3 space-y-2.5 text-sm text-slate-300">
-            {plan.indoor_actions.map((action) => (
-              <li
-                key={action}
-                className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-slate-900/50 p-3"
-              >
-                <span aria-hidden="true" className="mt-0.5 text-teal-400">
-                  ●
-                </span>
-                <span>{action}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section
-          aria-labelledby="myth-busters-heading"
-          className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h3
-              id="myth-busters-heading"
-              className="text-base font-semibold text-white"
+          Indoor defense
+        </h3>
+        <ul className="mt-3 space-y-2.5 text-sm text-slate-300">
+          {plan.indoor_actions.map((action) => (
+            <li
+              key={action}
+              className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-slate-900/50 p-3"
             >
-              Myth-busters
-            </h3>
-            <span className="text-xs text-slate-400">Tap a card to flip</span>
-          </div>
-
-          <div className="mt-3 grid grid-cols-1 gap-3">
-            {plan.myth_busters.map((fact, idx) => {
-              const isFlipped = Boolean(flippedMyths[idx]);
-              return (
-                <button
-                  key={fact}
-                  type="button"
-                  onClick={() => toggleMyth(idx)}
-                  aria-pressed={isFlipped}
-                  className="perspective-1000 group relative min-h-[96px] w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
-                >
-                  <div
-                    className={`preserve-3d relative h-full min-h-[96px] w-full transition-transform duration-500 ${
-                      isFlipped ? 'rotate-y-180' : ''
-                    }`}
-                  >
-                    <div className="backface-hidden flex h-full min-h-[96px] flex-col justify-between rounded-xl border border-amber-400/25 bg-amber-500/10 p-3.5">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-300">
-                        Common myth · Tap to check
-                      </span>
-                      <p className="mt-1 text-sm font-medium text-white">
-                        {getMythTeaser(fact)}
-                      </p>
-                    </div>
-
-                    <div className="backface-hidden rotate-y-180 absolute inset-0 flex h-full min-h-[96px] flex-col justify-between rounded-xl border border-teal-400/30 bg-teal-950/80 p-3.5">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-teal-300">
-                        Evidence-backed fact
-                      </span>
-                      <p className="mt-1 text-xs leading-relaxed text-slate-100 sm:text-sm">
-                        {fact}
-                      </p>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      </div>
+              <span aria-hidden="true" className="mt-0.5 text-teal-400">
+                ●
+              </span>
+              <span>{action}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       {plan.emergency_triggers.length > 0 && (
         <section

@@ -5,6 +5,10 @@ import {
   saveAccountSetup,
 } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import {
+  formatRelationshipLabel,
+  RELATIONSHIP_OPTIONS,
+} from '../lib/profile';
 import type {
   AccountResponse,
   AgeGroupType,
@@ -366,6 +370,7 @@ export function WelcomeFlow({
           area_name: chosenLocation.areaName,
           lat: chosenLocation.lat,
           lon: chosenLocation.lon,
+          is_default: true,
         });
       }
 
@@ -684,12 +689,11 @@ export function WelcomeFlow({
                         }
                         className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
                       >
-                        <option value="partner">Partner</option>
-                        <option value="child">Child</option>
-                        <option value="parent">Parent</option>
-                        <option value="elderly">Senior</option>
-                        <option value="roommate">Roommate</option>
-                        <option value="other">Other</option>
+                        {RELATIONSHIP_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
                       </select>
                     </div>
                     <div>
@@ -757,7 +761,7 @@ export function WelcomeFlow({
                           key={m.id}
                           className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-slate-200"
                         >
-                          {m.name} ({m.relationship})
+                          {m.name} ({formatRelationshipLabel(m.relationship)})
                           <button
                             type="button"
                             onClick={() =>

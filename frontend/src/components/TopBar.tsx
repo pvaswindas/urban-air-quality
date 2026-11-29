@@ -1,17 +1,14 @@
 import { type FormEvent, useState } from 'react';
 import { Crosshair, Search, SlidersHorizontal } from 'lucide-react';
 import { useAuth } from '../lib/auth';
-import { LANGUAGE_LABELS } from '../lib/profile';
 import type {
-  LanguageType,
   LocationCandidate,
   SavedPlace,
 } from '../types/conditions';
-import type { LocationTarget, UserProfile } from '../types/profile';
+import type { LocationTarget } from '../types/profile';
 import { LocationAutocomplete } from './LocationAutocomplete';
 
 interface TopBarProps {
-  profile: UserProfile;
   savedPlaces: SavedPlace[];
   activeTarget: LocationTarget | null;
   isLoading: boolean;
@@ -20,18 +17,14 @@ interface TopBarProps {
   onSelectSavedPlace: (place: SavedPlace) => void;
   onUseGeolocation: () => void;
   onOpenPlacesView: () => void;
-  onChangeLanguage: (language: LanguageType) => void;
   onOpenProfile: () => void;
 }
 
-const LANGUAGES: readonly LanguageType[] = ['en', 'hi', 'hinglish'];
-
 /**
  * Focused sticky top bar with live LocationAutocomplete, Near Me GPS trigger,
- * language switcher, saved-place quick pills, and account menu.
+ * saved-place quick pills, and account menu.
  */
 export function TopBar({
-  profile,
   savedPlaces,
   activeTarget,
   isLoading,
@@ -40,7 +33,6 @@ export function TopBar({
   onSelectSavedPlace,
   onUseGeolocation,
   onOpenPlacesView,
-  onChangeLanguage,
   onOpenProfile,
 }: TopBarProps): JSX.Element {
   const {
@@ -143,32 +135,6 @@ export function TopBar({
           </form>
 
           <div className="order-2 flex items-center gap-2 md:order-2">
-            <div
-              role="group"
-              aria-label="Select response language"
-              className="inline-flex rounded-xl border border-white/[0.08] bg-white/[0.04] p-0.5"
-            >
-              {LANGUAGES.map((lang) => {
-                const active = profile.language === lang;
-                return (
-                  <button
-                    key={lang}
-                    type="button"
-                    onClick={() => onChangeLanguage(lang)}
-                    disabled={isLoading}
-                    aria-pressed={active}
-                    className={`min-h-[32px] rounded-lg px-2 py-1 text-xs font-medium transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 sm:px-2.5 ${
-                      active
-                        ? 'bg-teal-400 text-slate-950'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    {LANGUAGE_LABELS[lang]}
-                  </button>
-                );
-              })}
-            </div>
-
             <button
               type="button"
               onClick={onOpenProfile}

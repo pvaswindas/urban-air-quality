@@ -1,15 +1,10 @@
 import { useState } from 'react';
 import {
   HEATING_LABELS,
-  LANGUAGE_LABELS,
   PERSONA_LABELS,
   SUGGESTED_ACTIVITIES,
 } from '../lib/profile';
-import type {
-  IndoorHeatingType,
-  LanguageType,
-  PersonaType,
-} from '../types/conditions';
+import type { IndoorHeatingType, PersonaType } from '../types/conditions';
 import type { UserProfile } from '../types/profile';
 
 interface ProfileDrawerProps {
@@ -267,60 +262,32 @@ export function ProfileDrawer({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="drawer-heating"
-                className="block text-xs font-medium text-slate-300"
-              >
-                Indoor heating
-              </label>
-              <select
-                id="drawer-heating"
-                value={draft.indoorHeating}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    indoorHeating: e.target.value as IndoorHeatingType,
-                  }))
-                }
-                className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-2 text-xs text-white focus:border-teal-400 focus:outline-none"
-              >
-                {(Object.keys(HEATING_LABELS) as IndoorHeatingType[]).map(
-                  (key) => (
-                    <option key={key} value={key}>
-                      {HEATING_LABELS[key]}
-                    </option>
-                  ),
-                )}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="drawer-language"
-                className="block text-xs font-medium text-slate-300"
-              >
-                Language
-              </label>
-              <select
-                id="drawer-language"
-                value={draft.language}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    language: e.target.value as LanguageType,
-                  }))
-                }
-                className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-2 text-xs text-white focus:border-teal-400 focus:outline-none"
-              >
-                {(Object.keys(LANGUAGE_LABELS) as LanguageType[]).map((key) => (
+          <div>
+            <label
+              htmlFor="drawer-heating"
+              className="block text-xs font-medium text-slate-300"
+            >
+              Indoor heating
+            </label>
+            <select
+              id="drawer-heating"
+              value={draft.indoorHeating}
+              onChange={(e) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  indoorHeating: e.target.value as IndoorHeatingType,
+                }))
+              }
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-2 text-xs text-white focus:border-teal-400 focus:outline-none"
+            >
+              {(Object.keys(HEATING_LABELS) as IndoorHeatingType[]).map(
+                (key) => (
                   <option key={key} value={key}>
-                    {LANGUAGE_LABELS[key]}
+                    {HEATING_LABELS[key]}
                   </option>
-                ))}
-              </select>
-            </div>
+                ),
+              )}
+            </select>
           </div>
 
           <label className="flex items-center gap-2 text-sm text-slate-200">

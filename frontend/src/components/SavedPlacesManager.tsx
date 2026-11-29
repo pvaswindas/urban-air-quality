@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { Crosshair, Pencil, Trash2 } from 'lucide-react';
+import { Crosshair, Pencil, Star, Trash2 } from 'lucide-react';
 import {
   createSavedPlace,
   deleteSavedPlace,
@@ -59,9 +59,11 @@ export function SavedPlacesManager({
   const [lon, setLon] = useState<string>('');
   const [typicalStart, setTypicalStart] = useState<string>('');
   const [typicalEnd, setTypicalEnd] = useState<string>('');
+  const [isDefault, setIsDefault] = useState<boolean>(false);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [settingDefaultId, setSettingDefaultId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
 
   const resetForm = (): void => {
@@ -74,6 +76,7 @@ export function SavedPlacesManager({
     setLon('');
     setTypicalStart('');
     setTypicalEnd('');
+    setIsDefault(false);
     setSearchQuery('');
     setErrorMessage('');
   };
@@ -88,6 +91,7 @@ export function SavedPlacesManager({
     setLon(String(place.lon));
     setTypicalStart(place.typical_start ?? '');
     setTypicalEnd(place.typical_end ?? '');
+    setIsDefault(Boolean(place.is_default));
     setErrorMessage('');
   };
 
@@ -164,6 +168,7 @@ export function SavedPlacesManager({
         lon: parsedLon,
         typical_start: typicalStart.trim() !== '' ? typicalStart.trim() : null,
         typical_end: typicalEnd.trim() !== '' ? typicalEnd.trim() : null,
+        is_default: editingId !== null ? isDefault : places.length === 0,
       };
       const updated =
         editingId !== null
@@ -177,6 +182,32 @@ export function SavedPlacesManager({
       );
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleSetDefault = async (place: SavedPlace): Promise<void> => {
+    setSettingDefaultId(place.id);
+    setErrorMessage('');
+    try {
+      const headers = await getAuthHeaders();
+      const updated = await updateSavedPlace(headers, place.id, {
+        label: place.label,
+        category: place.category,
+        city: place.city,
+        area_name: place.area_name,
+        lat: place.lat,
+        lon: place.lon,
+        typical_start: place.typical_start,
+        typical_end: place.typical_end,
+        is_default: true,
+      });
+      onPlacesChanged(updated);
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Could not update default place.',
+      );
+    } finally {
+      setSettingDefaultId(null);
     }
   };
 
@@ -209,7 +240,7 @@ export function SavedPlacesManager({
               return (
                 <div
                   key={place.id}
-                  className={`flex items-center justify-between gap-2 rounded-2xl border p-3.5 transition ${
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-3.5 transition ${
                     isSelected
                       ? 'border-teal-400/45 bg-teal-500/10'
                       : 'border-white/10 bg-slate-950/60'
@@ -227,9 +258,17 @@ export function SavedPlacesManager({
                       <PlaceCategoryIcon category={place.category} />
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-white">
-                        {place.label}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate text-sm font-semibold text-white">
+                          {place.label}
+                        </p>
+                        {place.is_default && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-teal-400/35 bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-200">
+                            <Star aria-hidden="true" className="h-2.5 w-2.5" />
+                            <span>Default</span>
+                          </span>
+                        )}
+                      </div>
                       <p className="truncate text-xs text-slate-400">
                         {place.area_name !== null
                           ? `${place.area_name}, ${place.city}`
@@ -237,7 +276,19 @@ export function SavedPlacesManager({
                       </p>
                     </div>
                   </button>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    {!place.is_default && (
+                      <button
+                        type="button"
+                        disabled={settingDefaultId === place.id}
+                        onClick={() => void handleSetDefault(place)}
+                        aria-label={`Set ${place.label} as default`}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-teal-400/30 bg-teal-500/10 px-2.5 py-1 text-[11px] font-medium text-teal-200 hover:bg-teal-500/20 disabled:opacity-50"
+                      >
+                        <Star aria-hidden="true" className="h-3 w-3" />
+                        <span>Set as default</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => startEdit(place)}

@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { fetchAccountMe, saveAccountSetup } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import {
+  formatRelationshipLabel,
+  RELATIONSHIP_OPTIONS,
+} from '../lib/profile';
 import type {
   AccountResponse,
   AgeGroupType,
@@ -518,7 +522,8 @@ export function SetupModal({
                           <p className="text-sm font-semibold text-white">
                             {member.name}{' '}
                             <span className="text-xs font-normal text-slate-400">
-                              ({member.relationship} · {member.age_group})
+                              ({formatRelationshipLabel(member.relationship)} ·{' '}
+                              {member.age_group})
                             </span>
                           </p>
                           <p className="text-xs text-teal-300">
@@ -575,12 +580,11 @@ export function SetupModal({
                       className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
                     >
                       <option value="self">Self</option>
-                      <option value="partner">Partner</option>
-                      <option value="child">Child</option>
-                      <option value="parent">Parent</option>
-                      <option value="elderly">Elderly</option>
-                      <option value="roommate">Roommate</option>
-                      <option value="other">Other</option>
+                      {RELATIONSHIP_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div>
