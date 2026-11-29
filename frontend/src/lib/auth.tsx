@@ -24,6 +24,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isAuthLoading: boolean;
   authReady: boolean;
+  contactEmail: string;
   userDisplayName: string | null;
   userPhotoUrl: string | null;
   activeUserId: string;
@@ -41,7 +42,7 @@ interface AuthProviderProps {
 }
 
 /**
- * Provides Firebase Google Sign-In and seamless Guest Mode identity.
+ * Provides Firebase Google Sign-In, runtime public config, and Guest Mode identity.
  */
 export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
   const [guestId, setGuestId] = useState<string>(() => getOrCreateUserId());
@@ -50,6 +51,7 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
   const [isAuthEnabled, setIsAuthEnabled] = useState<boolean>(false);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const [contactEmail, setContactEmail] = useState<string>('');
   const [authError, setAuthError] = useState<string>('');
 
   useEffect(() => {
@@ -59,7 +61,11 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
     const init = async (): Promise<void> => {
       try {
         const cfg = await fetchAuthConfig(controller.signal);
-        if (!cfg.enabled || controller.signal.aborted) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setContactEmail((cfg.contact_email ?? '').trim());
+        if (!cfg.enabled) {
           setIsAuthEnabled(false);
           setIsAuthLoading(false);
           setAuthReady(true);
@@ -158,6 +164,7 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
         isAuthenticated: firebaseUser !== null,
         isAuthLoading,
         authReady,
+        contactEmail,
         userDisplayName: firebaseUser?.displayName ?? null,
         userPhotoUrl: firebaseUser?.photoURL ?? null,
         activeUserId,
