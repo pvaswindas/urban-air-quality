@@ -1,13 +1,21 @@
 import { useState } from 'react';
 import {
   ArrowRight,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Droplets,
+  Glasses,
   Info,
   Shield,
+  ShieldCheck,
+  Shirt,
+  Umbrella,
 } from 'lucide-react';
 import {
+  buildCarryChecklist,
   buildPlainMetrics,
+  type CarryIconKey,
   formatPollutantLabel,
   type MetricLevelTone,
 } from '../lib/plainMetrics';
@@ -17,6 +25,7 @@ import type {
   PlanResponse,
   SavedPlace,
   TimelineResponse,
+  UserSetup,
 } from '../types/conditions';
 import type { LocationTarget, UserProfile } from '../types/profile';
 import { AtmosphereCanvas } from '../components/AtmosphereCanvas';
@@ -31,6 +40,7 @@ import {
 interface TodayViewProps {
   activeTarget: LocationTarget;
   profile: UserProfile;
+  accountSetup: UserSetup | null;
   conditions: ConditionsResponse;
   plan: PlanResponse;
   timeline: TimelineResponse | null;
@@ -43,6 +53,25 @@ interface TodayViewProps {
   onOpenDayPlan: () => void;
   onOpenAssistant: (initialPrompt?: string) => void;
   getAuthHeaders: () => Promise<Record<string, string>>;
+}
+
+function CarryIcon({ icon }: { icon: CarryIconKey }): JSX.Element {
+  const cls = 'h-3.5 w-3.5 shrink-0 text-teal-300';
+  switch (icon) {
+    case 'mask':
+      return <ShieldCheck aria-hidden="true" className={cls} />;
+    case 'glasses':
+      return <Glasses aria-hidden="true" className={cls} />;
+    case 'umbrella':
+      return <Umbrella aria-hidden="true" className={cls} />;
+    case 'jacket':
+    case 'shirt':
+      return <Shirt aria-hidden="true" className={cls} />;
+    case 'bottle':
+      return <Droplets aria-hidden="true" className={cls} />;
+    case 'check':
+      return <CheckCircle2 aria-hidden="true" className={cls} />;
+  }
 }
 
 function getNaqiBadgeClass(category: string): string {
@@ -109,6 +138,7 @@ function getSoloProtectionLabel(
 export function TodayView({
   activeTarget,
   profile,
+  accountSetup,
   conditions,
   plan,
   timeline,
@@ -125,6 +155,11 @@ export function TodayView({
   const [showMetricDetails, setShowMetricDetails] = useState<boolean>(false);
 
   const plainMetrics = buildPlainMetrics(conditions);
+  const carryItems = buildCarryChecklist(conditions, accountSetup);
+  const primaryMemberName =
+    accountSetup?.members.find(
+      (m) => m.relationship !== 'self' && m.name.trim() !== '',
+    )?.name.trim() ?? null;
   const memberAlerts = plan.member_alerts ?? [];
   const visibleMemberAlerts =
     selectedMemberFilter === null
@@ -141,7 +176,7 @@ export function TodayView({
         activeTarget.city.toLowerCase() !== profile.homeCity.toLowerCase()));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {activeTarget.kind === 'live' &&
         timeline?.travel_alert?.away_from_home === true && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-100">
@@ -174,13 +209,14 @@ export function TodayView({
       <AssistantBar
         isSoloMode={isSoloMode}
         locationName={conditions.location.name}
+        primaryMemberName={primaryMemberName}
         onOpenAssistant={onOpenAssistant}
       />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
         <section
           aria-labelledby="hero-naqi-heading"
-          className="surface-card relative min-h-[260px] overflow-hidden rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6 lg:col-span-5"
+          className="surface-card relative overflow-hidden rounded-3xl border border-white/[0.08] bg-slate-900/70 p-4 backdrop-blur-xl sm:min-h-[260px] sm:p-6 lg:col-span-5"
         >
           <AtmosphereCanvas
             naqiIndex={conditions.naqi.index}
@@ -188,7 +224,7 @@ export function TodayView({
             coldAlert={conditions.safety.cold_alert}
           />
 
-          <div className="relative z-10 flex h-full flex-col justify-between gap-4">
+          <div className="relative z-10 flex h-full flex-col justify-between gap-3 sm:gap-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2
@@ -236,7 +272,7 @@ export function TodayView({
             </div>
 
             <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-slate-950/60 px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-slate-950/60 px-3.5 py-2 text-xs">
                 <span className="tabular-nums font-semibold text-teal-300">
                   {conditions.naqi.who_pm25_multiple !== null
                     ? `${conditions.naqi.who_pm25_multiple}× WHO 2021`
@@ -248,6 +284,26 @@ export function TodayView({
                     ? `${conditions.pollutants.pm2_5} µg/m³`
                     : 'N/A'}
                 </span>
+              </div>
+
+              <div
+                aria-label="Before you step out"
+                className="rounded-2xl border border-white/[0.08] bg-slate-950/60 px-3.5 py-2.5"
+              >
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Before you step out
+                </p>
+                <div className="mt-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
+                  {carryItems.map((item) => (
+                    <span
+                      key={item.id}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-teal-400/25 bg-teal-500/10 px-2.5 py-1 text-xs font-medium text-teal-100"
+                    >
+                      <CarryIcon icon={item.icon} />
+                      <span>{item.label}</span>
+                    </span>
+                  ))}
+                </div>
               </div>
 
               <button

@@ -23,6 +23,7 @@ import {
   syncProfileToMemory,
 } from './lib/api';
 import { useAuth } from './lib/auth';
+import { distanceKm } from './lib/geo';
 import {
   getDefaultProfile,
   loadSavedProfile,
@@ -180,7 +181,16 @@ export function App(): JSX.Element {
     () => initialSaved !== null && initialSaved.homeCity.trim() !== '',
   );
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [gpsFallbackNotice, setGpsFallbackNotice] = useState<string | null>(
+    null,
+  );
   const abortControllerRef = useRef<AbortController | null>(null);
+  const lastLiveCoordsRef = useRef<{
+    lat: number;
+    lon: number;
+    checkedAt: number;
+  } | null>(null);
+  const lastWatchCheckAtRef = useRef<number>(0);
 
   useEffect(() => {
     const onHashChange = (): void => {
@@ -375,11 +385,13 @@ export function App(): JSX.Element {
   ]);
 
   const handleExploreCity = (city: string): void => {
+    setGpsFallbackNotice(null);
     setActiveTarget({ kind: 'explore', city, label: city });
     handleSelectView('today');
   };
 
   const handleExploreLocation = (candidate: LocationCandidate): void => {
+    setGpsFallbackNotice(null);
     const label =
       candidate.admin1 !== null && candidate.admin1.trim() !== ''
         ? `${candidate.name}, ${candidate.admin1}`
@@ -395,49 +407,172 @@ export function App(): JSX.Element {
   };
 
   const handleSelectSavedPlace = (place: SavedPlace): void => {
+    setGpsFallbackNotice(null);
     setActiveTarget({ kind: 'saved_place', place });
     handleSelectView('today');
   };
 
+  const applyLivePosition = useCallback(
+    (rawLat: number, rawLon: number, navigateToToday: boolean): void => {
+      const lat = Number(rawLat.toFixed(5));
+      const lon = Number(rawLon.toFixed(5));
+      lastLiveCoordsRef.current = { lat, lon, checkedAt: Date.now() };
+      setGpsFallbackNotice(null);
+      setErrorMessage('');
+      void reverseGeocode(lat, lon)
+        .then((rev) => {
+          setActiveTarget({
+            kind: 'live',
+            lat,
+            lon,
+            areaName: rev.area_name,
+            city: rev.city,
+            label: rev.area_name ?? rev.city,
+          });
+          if (navigateToToday) {
+            handleSelectView('today');
+          }
+        })
+        .catch(() => {
+          setActiveTarget({
+            kind: 'live',
+            lat,
+            lon,
+            areaName: null,
+            city: 'Current Location',
+            label: 'Current Location',
+          });
+          if (navigateToToday) {
+            handleSelectView('today');
+          }
+        });
+    },
+    [handleSelectView],
+  );
+
+  const handleSilentGpsFallback = useCallback((): void => {
+    setIsLoading(false);
+    setErrorMessage('');
+    const defaultPlace =
+      savedPlaces.find((p) => p.is_default) ?? savedPlaces[0];
+    if (defaultPlace !== undefined) {
+      setActiveTarget({ kind: 'saved_place', place: defaultPlace });
+      setGpsFallbackNotice(
+        `Live GPS is off. Showing your default place (${defaultPlace.label}). Enable location anytime in browser settings.`,
+      );
+      return;
+    }
+    if (profile.homeCity.trim() !== '') {
+      setActiveTarget({
+        kind: 'explore',
+        city: profile.homeCity,
+        lat: profile.homeLat,
+        lon: profile.homeLon,
+        label: profile.homeCity,
+      });
+      setGpsFallbackNotice(
+        `Live GPS is off. Showing ${profile.homeCity}. Enable location anytime in browser settings.`,
+      );
+      return;
+    }
+    setGpsFallbackNotice(
+      'Live GPS is off. Search a city or save a place to view local air quality.',
+    );
+  }, [savedPlaces, profile.homeCity, profile.homeLat, profile.homeLon]);
+
   const handleUseGeolocation = (): void => {
+    if (!('geolocation' in navigator)) {
+      handleSilentGpsFallback();
+      return;
+    }
     setIsLoading(true);
+    setErrorMessage('');
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const lat = Number(position.coords.latitude.toFixed(5));
-        const lon = Number(position.coords.longitude.toFixed(5));
-        void reverseGeocode(lat, lon)
-          .then((rev) => {
-            setActiveTarget({
-              kind: 'live',
-              lat,
-              lon,
-              areaName: rev.area_name,
-              city: rev.city,
-              label: rev.area_name ?? rev.city,
-            });
-            handleSelectView('today');
-          })
-          .catch(() => {
-            setActiveTarget({
-              kind: 'live',
-              lat,
-              lon,
-              areaName: null,
-              city: 'Current Location',
-              label: 'Current Location',
-            });
-            handleSelectView('today');
-          });
+        applyLivePosition(
+          position.coords.latitude,
+          position.coords.longitude,
+          true,
+        );
       },
       () => {
-        setIsLoading(false);
-        setErrorMessage(
-          'Location permission was denied. Search a city or pick a saved place.',
-        );
+        handleSilentGpsFallback();
       },
       { timeout: 8000 },
     );
   };
+
+  useEffect(() => {
+    if (activeTarget?.kind !== 'live' || !('geolocation' in navigator)) {
+      return;
+    }
+    if (lastLiveCoordsRef.current === null) {
+      lastLiveCoordsRef.current = {
+        lat: activeTarget.lat,
+        lon: activeTarget.lon,
+        checkedAt: Date.now(),
+      };
+    }
+
+    const handleCoordsUpdate = (coords: GeolocationCoordinates): void => {
+      const prev = lastLiveCoordsRef.current;
+      if (prev === null) {
+        applyLivePosition(coords.latitude, coords.longitude, false);
+        return;
+      }
+      const movedKm = distanceKm(
+        prev.lat,
+        prev.lon,
+        coords.latitude,
+        coords.longitude,
+      );
+      if (movedKm > 2.0) {
+        applyLivePosition(coords.latitude, coords.longitude, false);
+      } else {
+        lastLiveCoordsRef.current = { ...prev, checkedAt: Date.now() };
+      }
+    };
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const now = Date.now();
+        if (now - lastWatchCheckAtRef.current < 30_000) {
+          return;
+        }
+        lastWatchCheckAtRef.current = now;
+        handleCoordsUpdate(pos.coords);
+      },
+      () => {
+        // Ignore background watch errors silently.
+      },
+      { enableHighAccuracy: false, maximumAge: 60_000, timeout: 10_000 },
+    );
+
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      const lastChecked = lastLiveCoordsRef.current?.checkedAt ?? 0;
+      if (Date.now() - lastChecked < 120_000) {
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          handleCoordsUpdate(pos.coords);
+        },
+        () => {
+          // Ignore silent background refresh errors.
+        },
+        { timeout: 8000 },
+      );
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [activeTarget?.kind, activeTarget?.kind === 'live' ? activeTarget.lat : 0, activeTarget?.kind === 'live' ? activeTarget.lon : 0, applyLivePosition]);
 
   const handleReturnFromExplore = (): void => {
     const defaultPlace =
@@ -655,6 +790,7 @@ export function App(): JSX.Element {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
+          displayName={profile.displayName}
           savedPlaces={savedPlaces}
           activeTarget={activeTarget}
           isLoading={isLoading}
@@ -675,8 +811,8 @@ export function App(): JSX.Element {
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 pt-6 pb-24 sm:px-6 md:pb-12">
-          <div aria-live="polite" className="space-y-6">
+        <main className="mx-auto w-full max-w-5xl flex-1 space-y-4 px-4 pt-3 pb-24 sm:space-y-6 sm:px-6 sm:pt-6 md:pb-12">
+          <div aria-live="polite" className="space-y-4 sm:space-y-6">
             {errorMessage !== '' && (
               <div
                 role="alert"
@@ -704,6 +840,7 @@ export function App(): JSX.Element {
                     <TodayView
                       activeTarget={activeTarget}
                       profile={profile}
+                      accountSetup={accountSetup}
                       conditions={conditions}
                       plan={plan}
                       timeline={timeline}
@@ -746,6 +883,7 @@ export function App(): JSX.Element {
                       savedPlaces={savedPlaces}
                       timeline={timeline}
                       isTimelineLoading={isTimelineLoading}
+                      gpsFallbackNotice={gpsFallbackNotice}
                       onUseGeolocation={handleUseGeolocation}
                       onExploreLocation={handleExploreLocation}
                       onSelectPlace={handleSelectSavedPlace}

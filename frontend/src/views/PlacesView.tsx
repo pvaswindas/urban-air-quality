@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Compass, Crosshair, MapPin } from 'lucide-react';
+import { Compass, Crosshair, Info, MapPin } from 'lucide-react';
 import { LocationAutocomplete } from '../components/LocationAutocomplete';
 import { PlaceTimelineCard } from '../components/PlaceTimelineCard';
 import { SavedPlacesManager } from '../components/SavedPlacesManager';
@@ -15,6 +15,7 @@ interface PlacesViewProps {
   savedPlaces: SavedPlace[];
   timeline: TimelineResponse | null;
   isTimelineLoading: boolean;
+  gpsFallbackNotice?: string | null;
   onUseGeolocation: () => void;
   onExploreLocation: (candidate: LocationCandidate) => void;
   onSelectPlace: (place: SavedPlace) => void;
@@ -30,6 +31,7 @@ export function PlacesView({
   savedPlaces,
   timeline,
   isTimelineLoading,
+  gpsFallbackNotice = null,
   onUseGeolocation,
   onExploreLocation,
   onSelectPlace,
@@ -51,6 +53,16 @@ export function PlacesView({
           Pin Home, Office, School, or Gym and compare air quality across your day
         </p>
       </div>
+
+      {gpsFallbackNotice !== null && gpsFallbackNotice !== '' && (
+        <p
+          role="status"
+          className="flex items-center gap-2 rounded-2xl border border-sky-400/20 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-100"
+        >
+          <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+          <span>{gpsFallbackNotice}</span>
+        </p>
+      )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section

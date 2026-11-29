@@ -7,12 +7,10 @@ import {
   Users,
 } from 'lucide-react';
 import { ExposureMemoryCard } from '../components/ExposureMemoryCard';
+import { RelationshipPicker } from '../components/RelationshipPicker';
 import { fetchAccountMe, saveAccountSetup } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import {
-  formatRelationshipLabel,
-  RELATIONSHIP_OPTIONS,
-} from '../lib/profile';
+import { formatRelationshipLabel } from '../lib/profile';
 import { format12HourTime } from '../lib/time';
 import type {
   AccountResponse,
@@ -945,6 +943,12 @@ export function HouseholdView({
                   <h3 className="text-sm font-semibold text-white">
                     Add household member
                   </h3>
+                  <RelationshipPicker
+                    value={memberRel}
+                    onChange={setMemberRel}
+                    label="Relationship"
+                  />
+
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label
@@ -961,29 +965,6 @@ export function HouseholdView({
                         placeholder="e.g. Kabir"
                         className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
                       />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="member-rel"
-                        className="block text-xs font-medium text-slate-300"
-                      >
-                        Relationship
-                      </label>
-                      <select
-                        id="member-rel"
-                        value={memberRel}
-                        onChange={(e) =>
-                          setMemberRel(e.target.value as RelationshipType)
-                        }
-                        className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                      >
-                        <option value="self">Self</option>
-                        {RELATIONSHIP_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
                     </div>
                     <div>
                       <label
@@ -1060,7 +1041,7 @@ export function HouseholdView({
                         <option value="walk_cycle">Walk / cycle</option>
                       </select>
                     </div>
-                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2 self-end rounded-xl border border-white/10 bg-slate-900/60 px-3 py-2 text-xs text-slate-200">
+                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2 self-end rounded-xl border border-white/10 bg-slate-900/60 px-3 py-2 text-xs text-slate-200 sm:col-span-2">
                       <input
                         id="member-open-transit"
                         type="checkbox"
