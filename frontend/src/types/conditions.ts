@@ -141,8 +141,10 @@ export interface PlanRequest {
   city?: string;
   lat?: number;
   lon?: number;
+  location_label?: string | null;
   persona: PersonaType;
   activities: string[];
+  custom_routines?: LifestyleActivity[];
   indoor_heating: IndoorHeatingType;
   has_air_purifier: boolean;
   language: LanguageType;
@@ -411,9 +413,12 @@ export interface LifestyleActivity {
   id: string;
   name: string;
   preferred_time: string;
+  end_time?: string | null;
   duration_min: number;
   intensity: 'low' | 'moderate' | 'high';
   outdoor: boolean;
+  day_type?: RoutineDayType;
+  member_name?: string | null;
 }
 
 export interface LifestyleSetup {

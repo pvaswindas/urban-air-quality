@@ -1,6 +1,7 @@
 import type {
   IndoorHeatingType,
   LanguageType,
+  LifestyleActivity,
   PersonaType,
   SavedPlace,
 } from './conditions';
@@ -16,6 +17,7 @@ export interface UserProfile {
   savedCities: string[];
   persona: PersonaType;
   activities: string[];
+  customRoutines?: LifestyleActivity[];
   indoorHeating: IndoorHeatingType;
   hasAirPurifier: boolean;
   language: LanguageType;

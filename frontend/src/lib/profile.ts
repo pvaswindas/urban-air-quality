@@ -1,5 +1,6 @@
 import type {
   IndoorHeatingType,
+  LifestyleActivity,
   PersonaType,
   RelationshipType,
   SyncedProfile,
@@ -81,6 +82,7 @@ export function getDefaultProfile(): UserProfile {
     savedCities: [],
     persona: 'general',
     activities: ['Office commute', 'Evening walk'],
+    customRoutines: [],
     indoorHeating: 'none',
     hasAirPurifier: false,
     language: 'en',
@@ -135,6 +137,18 @@ export function loadSavedProfile(): UserProfile | null {
             .filter((a): a is string => typeof a === 'string')
             .slice(0, 5)
         : defaults.activities,
+      customRoutines: Array.isArray(record.customRoutines)
+        ? (record.customRoutines as LifestyleActivity[])
+            .filter(
+              (item) =>
+                typeof item === 'object' &&
+                item !== null &&
+                typeof item.id === 'string' &&
+                typeof item.name === 'string' &&
+                item.name.trim() !== '',
+            )
+            .slice(0, 8)
+        : [],
       indoorHeating: record.indoorHeating ?? defaults.indoorHeating,
       hasAirPurifier:
         typeof record.hasAirPurifier === 'boolean'
