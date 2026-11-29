@@ -76,6 +76,69 @@ _SYSTEM_INSTRUCTION = (
 
 _IST = timezone(timedelta(hours=5, minutes=30))
 
+_ISO_TIMESTAMP_RE = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})(?::\d{2})?(?:\.\d+)?(?:[+-]\d{2}:\d{2}|Z)?\b"
+)
+VIGOROUS_OR_OUTDOOR_RE = re.compile(
+    r"\b(?:run|running|jog|jogging|sprint|cycling|bike|biking|workout|"
+    r"exercise|exercising|play|playing|walk|walking|outdoor|outdoors|outside)\b",
+    re.IGNORECASE,
+)
+PROTECTIVE_MASK_RE = re.compile(
+    r"\b(?:n95|ffp2|n99|respirator|indoor|indoors|inside)\b",
+    re.IGNORECASE,
+)
+_PURELY_INDOOR_ACTIVITY_RE = re.compile(
+    r"^\s*(?:indoor|indoors|home|sleep|rest|study|wfh)\b",
+    re.IGNORECASE,
+)
+_MASK_NEGATION_RE = re.compile(
+    r"\b(?:no|skip|without|avoid|omit|don't|do\s+not|never|needless|unnecessary)"
+    r"\s+(?:a\s+|an\s+|any\s+|wearing\s+|to\s+wear\s+)?"
+    r"(?:mask|n95|ffp2|respirator)\b"
+    r"|\b(?:masks?|n95|ffp2)\s+(?:is|are)\s+(?:not\s+needed|unnecessary|optional)\b",
+    re.IGNORECASE,
+)
+_UNMASKED_RE = re.compile(r"\bunmasked\b", re.IGNORECASE)
+_SAFE_UNMASKED_PREFIX_RE = re.compile(
+    r"\b(?:avoid|never|no|don't|do\s+not|stop)\s+(?:going\s+|being\s+)?$",
+    re.IGNORECASE,
+)
+
+_CANONICAL_CO_WARNING = (
+    "CO safety: Never sleep in a closed room with a lit angithi, "
+    "sigri, wood stove, or unvented gas geyser; maintain cross-ventilation."
+)
+_CANONICAL_EMERGENCY_TRIGGER = (
+    "Call 112 (Emergency), 108 (Ambulance), or 1800-116-117 "
+    "(AIIMS Poisons Centre) immediately for dizziness, confusion, "
+    "chest pain, or severe breathlessness."
+)
+_CANONICAL_RECOVERY_NOTE = (
+    "7-day exposure recovery: Prioritize indoor rest today and consult "
+    "a doctor if cough or breathlessness persists."
+)
+_CANONICAL_HOUSEPLANT_MYTH = (
+    "Houseplants do not meaningfully lower indoor PM2.5; rely on "
+    "source control, kitchen exhaust, or HEPA filtration."
+)
+
+
+def scrub_iso_times(text: str) -> str:
+    """Replace any accidental ISO-8601 timestamps with 12-hour local times."""
+    return _ISO_TIMESTAMP_RE.sub(lambda m: _format_12h_time(m.group(1)), text)
+
+
+def contains_unsafe_mask_advice(text: str) -> bool:
+    """Return True if text advises skipping N95/mask protection or going unmasked."""
+    if _MASK_NEGATION_RE.search(text):
+        return True
+    for match in _UNMASKED_RE.finditer(text):
+        prefix = text[max(0, match.start() - 30) : match.start()]
+        if not _SAFE_UNMASKED_PREFIX_RE.search(prefix):
+            return True
+    return False
+
 
 def resolve_day_type(requested: PlanDayType | None) -> PlanDayType:
     """Resolve explicit or current IST weekday/weekend schedule context."""
@@ -151,9 +214,7 @@ def _build_prompt(
             "mask_adherence_pct": memory_summary.mask_adherence_pct,
             "recent_symptoms": memory_summary.recent_symptoms,
         }
-        memory_section = (
-            f"\nSEVEN_DAY_MEMORY:\n{json.dumps(compact_memory, indent=2)}\n"
-        )
+        memory_section = f"\nSEVEN_DAY_MEMORY:\n{json.dumps(compact_memory)}\n"
     setup_section = ""
     if setup is not None:
         compact_setup = {
@@ -181,14 +242,14 @@ def _build_prompt(
                 for p in setup.saved_places
             ],
         }
-        setup_section = f"\nUSER_SETUP:\n{json.dumps(compact_setup, indent=2)}\n"
+        setup_section = f"\nUSER_SETUP:\n{json.dumps(compact_setup)}\n"
 
     return (
         "Generate a daily safety routine grounded in this data:\n\n"
-        f"USER_PROFILE:\n{json.dumps(profile_payload, indent=2)}\n"
+        f"USER_PROFILE:\n{json.dumps(profile_payload)}\n"
         f"{setup_section}"
         f"{memory_section}\n"
-        f"CONDITIONS_JSON:\n{conditions.model_dump_json(indent=2)}\n"
+        f"CONDITIONS_JSON:\n{conditions.model_dump_json()}\n"
     )
 
 
@@ -220,57 +281,80 @@ def _apply_safety_guardrails(
         Guardrail-verified GeminiPlanDraft.
     """
     safety = conditions.safety
-    routine_blocks = list(draft.routine_blocks)
-    if safety.mask_tier == "n95_mandatory":
-        routine_blocks = [
-            block.model_copy(update={"mask_required": True})
-            if "indoor" not in block.activity.lower()
-            else block
-            for block in routine_blocks
-        ]
+    is_mask_tier = safety.mask_tier in {"n95_recommended", "n95_mandatory"}
+    routine_blocks: list[RoutineBlock] = []
+    for block in draft.routine_blocks:
+        clean_time = scrub_iso_times(block.time_label)
+        clean_activity = scrub_iso_times(block.activity)
+        clean_action = scrub_iso_times(block.action)
+        clean_why = (
+            scrub_iso_times(block.why_it_matters)
+            if block.why_it_matters is not None
+            else None
+        )
+        clean_trade_off = (
+            scrub_iso_times(block.trade_off) if block.trade_off is not None else None
+        )
+        mask_required = block.mask_required
 
-    indoor_actions = list(draft.indoor_actions)
-    myth_busters = list(draft.myth_busters)
-    emergency_triggers = list(draft.emergency_triggers)
+        is_purely_indoor = (
+            bool(_PURELY_INDOOR_ACTIVITY_RE.search(clean_activity))
+            and not bool(VIGOROUS_OR_OUTDOOR_RE.search(clean_activity))
+            and not contains_unsafe_mask_advice(clean_action)
+        )
+        if is_mask_tier and not is_purely_indoor:
+            mask_required = True
+            if contains_unsafe_mask_advice(clean_action):
+                clean_action = (
+                    "Move activity indoors with filtered air, or wear a fitted "
+                    "N95/FFP2 mask if stepping out."
+                )
+            elif VIGOROUS_OR_OUTDOOR_RE.search(
+                clean_action
+            ) and not PROTECTIVE_MASK_RE.search(clean_action):
+                clean_action = (
+                    f"{clean_action} Wear a fitted N95/FFP2 mask or shift indoors."
+                )
+
+        routine_blocks.append(
+            block.model_copy(
+                update={
+                    "time_label": clean_time,
+                    "activity": clean_activity,
+                    "action": clean_action,
+                    "mask_required": mask_required,
+                    "why_it_matters": clean_why,
+                    "trade_off": clean_trade_off,
+                }
+            )
+        )
+
+    indoor_actions = [scrub_iso_times(item) for item in draft.indoor_actions]
+    myth_busters = [scrub_iso_times(item) for item in draft.myth_busters]
+    emergency_triggers = [scrub_iso_times(item) for item in draft.emergency_triggers]
 
     has_co_risk = (
         safety.co_heating_warning or request.indoor_heating in _COMBUSTION_HEATING
     )
     if has_co_risk:
-        co_warning = (
-            "CO safety: Never sleep in a closed room with a lit angithi, "
-            "sigri, wood stove, or unvented gas geyser; maintain cross-ventilation."
-        )
-        has_co_note = any(
-            "co " in item.lower() or "angithi" in item.lower()
-            for item in indoor_actions
-        )
-        if not has_co_note:
-            indoor_actions.insert(0, co_warning)
+        if _CANONICAL_CO_WARNING not in indoor_actions:
+            indoor_actions.insert(0, _CANONICAL_CO_WARNING)
 
-        if not any("112" in item for item in emergency_triggers):
-            emergency_triggers.append(
-                "Call 112 (Emergency), 108 (Ambulance), or 1800-116-117 "
-                "(AIIMS Poisons Centre) immediately for dizziness, confusion, "
-                "chest pain, or severe breathlessness."
-            )
+        joined_emergency = " ".join(emergency_triggers)
+        if not all(num in joined_emergency for num in ("112", "108", "1800-116-117")):
+            emergency_triggers.append(_CANONICAL_EMERGENCY_TRIGGER)
 
-    if _has_recovery_trigger(memory_summary):
-        recovery_note = (
-            "7-day exposure recovery: Prioritize indoor rest today and consult "
-            "a doctor if cough or breathlessness persists."
-        )
-        if not any("doctor" in item.lower() for item in indoor_actions):
-            indoor_actions.append(recovery_note)
+    if (
+        _has_recovery_trigger(memory_summary)
+        and _CANONICAL_RECOVERY_NOTE not in indoor_actions
+    ):
+        indoor_actions.append(_CANONICAL_RECOVERY_NOTE)
 
-    if not any("houseplant" in m.lower() for m in myth_busters):
-        myth_busters.append(
-            "Houseplants do not meaningfully lower indoor PM2.5; rely on "
-            "source control, kitchen exhaust, or HEPA filtration."
-        )
+    if _CANONICAL_HOUSEPLANT_MYTH not in myth_busters:
+        myth_busters.append(_CANONICAL_HOUSEPLANT_MYTH)
 
     return GeminiPlanDraft(
-        summary=draft.summary,
+        summary=scrub_iso_times(draft.summary),
         routine_blocks=routine_blocks,
         indoor_actions=indoor_actions,
         myth_busters=myth_busters,
@@ -643,6 +727,7 @@ async def generate_daily_plan(
         response_mime_type="application/json",
         response_schema=GeminiPlanDraft,
         temperature=0.2,
+        max_output_tokens=1024,
     )
 
     for model_name in candidate_models:
@@ -673,7 +758,7 @@ async def generate_daily_plan(
                 member_alerts=member_alerts,
                 proactive_insights=proactive_insights,
                 day_type=active_day_type,
-                model_used=model_name,
+                model_used="grounded-ai",
                 is_ai_fallback=False,
                 disclaimer=MEDICAL_DISCLAIMER,
             )
@@ -681,7 +766,7 @@ async def generate_daily_plan(
             logger.warning(
                 "Gemini model '%s' failed (%s); trying next candidate.",
                 model_name,
-                exc,
+                type(exc).__name__,
             )
 
     logger.warning(
