@@ -134,20 +134,20 @@ export function LandingView({
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden bg-slate-950 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-teal-500/15 via-slate-950 to-slate-950 text-slate-100">
-      <header className="sticky top-0 z-20 border-b border-white/[0.08] bg-slate-950/80 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5">
+      <header className="sticky top-0 z-20 border-b border-white/[0.08] bg-slate-950/85 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3.5 py-2.5 sm:gap-4 sm:px-6 sm:py-3">
+          <div className="min-w-0 flex items-center gap-2.5">
             <span
               aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-500 text-sm font-bold text-slate-950 shadow-md shadow-teal-500/15"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-500 text-xs font-bold text-slate-950 shadow-md shadow-teal-500/15 sm:h-9 sm:w-9 sm:text-sm"
             >
               VS
             </span>
             <div className="min-w-0">
-              <p className="text-base font-bold tracking-tight text-white">
+              <p className="truncate text-[15px] font-bold tracking-tight text-white sm:text-base">
                 VayuSaathi
               </p>
-              <p className="text-[11px] text-slate-400">
+              <p className="hidden truncate text-[11px] text-slate-400 sm:block">
                 Daily air and weather guide
               </p>
             </div>
@@ -155,13 +155,13 @@ export function LandingView({
 
           <nav
             aria-label="Landing top navigation"
-            className="flex flex-wrap items-center gap-2 sm:gap-3"
+            className="ml-auto flex shrink-0 items-center justify-end gap-1.5 sm:gap-2.5"
           >
             {hasActiveDashboard && (
               <button
                 type="button"
                 onClick={onTryLiveWithoutSetup}
-                className="min-h-[38px] rounded-xl border border-teal-400/35 bg-teal-400/15 px-3 py-1.5 text-xs font-semibold text-teal-200 transition hover:bg-teal-400/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+                className="inline-flex min-h-[36px] items-center justify-center whitespace-nowrap rounded-xl border border-teal-400/35 bg-teal-400/15 px-2.5 py-1.5 text-xs font-semibold text-teal-200 transition hover:bg-teal-400/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 sm:min-h-[38px] sm:px-3.5 sm:py-2 sm:text-sm"
               >
                 Open dashboard
               </button>
@@ -170,9 +170,9 @@ export function LandingView({
               <button
                 type="button"
                 onClick={() => void signInWithGoogle()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+                className="inline-flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-white/[0.05] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 sm:min-h-[38px] sm:px-3.5 sm:py-2 sm:text-sm"
               >
-                <LogIn aria-hidden="true" className="h-3.5 w-3.5" />
+                <LogIn aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 <span>Sign in</span>
               </button>
             )}
@@ -180,45 +180,45 @@ export function LandingView({
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-12 px-4 pt-8 pb-14 sm:px-6 sm:pt-12 sm:pb-16 lg:space-y-16 lg:pt-14">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-10 px-4 pt-6 pb-12 sm:space-y-12 sm:px-6 sm:pt-10 sm:pb-14 lg:space-y-16 lg:pt-14 lg:pb-16">
         {/* Hero section */}
         <section
           aria-labelledby="landing-hero-title"
           className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10"
         >
-          <div className="min-w-0 space-y-5 lg:col-span-6">
-            <span className="inline-flex items-center gap-2 rounded-full border border-teal-400/25 bg-teal-400/10 px-3 py-1 text-xs font-medium text-teal-200">
-              <Wind aria-hidden="true" className="h-3.5 w-3.5" />
-              Made for Indian cities and winters
+          <div className="min-w-0 space-y-4 sm:space-y-5 lg:col-span-6">
+            <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-teal-400/25 bg-teal-400/10 px-3 py-1 text-xs font-medium text-teal-200">
+              <Wind aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              <span>Made for Indian cities and winters</span>
             </span>
 
-            <div className="space-y-3.5">
+            <div className="space-y-3 sm:space-y-3.5">
               <h1
                 id="landing-hero-title"
-                className="text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-5xl lg:leading-[1.12]"
+                className="text-[1.75rem] leading-[1.16] font-bold tracking-tight text-white sm:text-4xl sm:leading-[1.14] lg:text-5xl lg:leading-[1.12]"
               >
                 Know when the air outside is safe for your family.
               </h1>
-              <p className="max-w-xl text-base leading-relaxed text-slate-300">
+              <p className="max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
                 Check when to step out, when to open your windows, what to carry
                 outdoors, and how to look after kids, parents, and pets.
               </p>
             </div>
 
-            <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
               <button
                 type="button"
                 onClick={onStartSetup}
-                className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-teal-400 px-6 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-teal-500/20 transition hover:bg-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-teal-400 px-6 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-teal-500/20 transition hover:bg-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 sm:w-auto"
               >
                 <span>Start your setup</span>
-                <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
               </button>
 
               <button
                 type="button"
                 onClick={onTryLiveWithoutSetup}
-                className="inline-flex min-h-[46px] items-center justify-center rounded-2xl border border-white/15 bg-white/[0.04] px-5 py-3 text-sm font-semibold text-white transition hover:border-white/30 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+                className="inline-flex min-h-[46px] w-full items-center justify-center rounded-2xl border border-white/15 bg-white/[0.04] px-5 py-3 text-sm font-semibold text-white transition hover:border-white/30 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 sm:w-auto"
               >
                 Try live without setup
               </button>
@@ -240,11 +240,11 @@ export function LandingView({
             >
               <div
                 aria-hidden="true"
-                className="animate-float-slow pointer-events-none absolute -right-6 -top-6 h-44 w-44 rounded-full bg-teal-400/15 blur-3xl"
+                className="animate-float-slow pointer-events-none absolute -top-4 right-0 h-36 w-36 rounded-full bg-teal-400/15 blur-3xl sm:-right-6 sm:-top-6 sm:h-44 sm:w-44"
               />
               <div
                 aria-hidden="true"
-                className="animate-float-reverse pointer-events-none absolute -bottom-6 -left-6 h-40 w-40 rounded-full bg-emerald-400/10 blur-3xl"
+                className="animate-float-reverse pointer-events-none absolute -bottom-4 left-0 h-32 w-32 rounded-full bg-emerald-400/10 blur-3xl sm:-bottom-6 sm:-left-6 sm:h-40 sm:w-40"
               />
 
               <div
@@ -254,15 +254,15 @@ export function LandingView({
                     ? 'none'
                     : `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
                 }}
-                className="preserve-3d relative space-y-3 rounded-3xl border border-white/[0.12] bg-slate-900/85 p-5 shadow-2xl shadow-slate-950/80 backdrop-blur-xl transition-transform duration-200 ease-out sm:p-6"
+                className="preserve-3d relative space-y-3 rounded-3xl border border-white/[0.12] bg-slate-900/85 p-4 shadow-2xl shadow-slate-950/80 backdrop-blur-xl transition-transform duration-200 ease-out sm:p-6"
               >
                 {/* Top bar with clear verdict badge */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3 sm:pb-3.5">
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300">
-                    <Sun aria-hidden="true" className="h-3.5 w-3.5 text-teal-300" />
-                    Sample daily snapshot
+                    <Sun aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-teal-300" />
+                    <span>Sample daily snapshot</span>
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-400/35 bg-teal-400/15 px-3 py-1 text-xs font-semibold text-teal-200">
+                  <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-teal-400/35 bg-teal-400/15 px-2.5 py-1 text-[11px] font-semibold text-teal-200 sm:px-3 sm:text-xs">
                     Evening walk: 4:30 PM - 6:00 PM
                   </span>
                 </div>
@@ -276,7 +276,7 @@ export function LandingView({
                   }}
                   className="grid grid-cols-1 gap-3 sm:grid-cols-2"
                 >
-                  <div className="rounded-2xl border border-amber-400/30 bg-amber-500/[0.08] p-4">
+                  <div className="min-w-0 rounded-2xl border border-amber-400/30 bg-amber-500/[0.08] p-3.5 sm:p-4">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-200/80">
                       Air outside
                     </p>
@@ -285,21 +285,21 @@ export function LandingView({
                         aria-hidden="true"
                         className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400"
                       />
-                      Poor · Carry an N95 mask
+                      <span>Poor · Carry an N95 mask</span>
                     </p>
-                    <p className="mt-1 text-xs text-slate-300">
+                    <p className="mt-1 text-xs leading-relaxed text-slate-300">
                       Busy roads have heavy haze through late morning.
                     </p>
                   </div>
 
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                  <div className="min-w-0 rounded-2xl border border-white/10 bg-white/[0.04] p-3.5 sm:p-4">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                       Indoor window tip
                     </p>
                     <p className="mt-1.5 text-sm font-semibold text-white">
                       Air out rooms: 2:00 PM - 3:30 PM
                     </p>
-                    <p className="mt-1 text-xs text-slate-300">
+                    <p className="mt-1 text-xs leading-relaxed text-slate-300">
                       Breeze picks up mid-afternoon. Keep windows shut overnight.
                     </p>
                   </div>
@@ -312,10 +312,10 @@ export function LandingView({
                       ? 'none'
                       : 'translateZ(28px)',
                   }}
-                  className="rounded-2xl border border-teal-400/25 bg-slate-950/90 p-4"
+                  className="min-w-0 rounded-2xl border border-teal-400/25 bg-slate-950/90 p-3.5 sm:p-4"
                 >
                   <div className="flex items-center gap-2 text-xs font-semibold text-teal-300">
-                    <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+                    <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                     <span>Ask in everyday words</span>
                   </div>
                   <p className="mt-1.5 text-sm font-medium text-white">
@@ -334,7 +334,7 @@ export function LandingView({
         {/* How VayuSaathi helps every day */}
         <section
           aria-labelledby="daily-help-heading"
-          className="space-y-5"
+          className="space-y-4 sm:space-y-5"
         >
           <div className="max-w-2xl space-y-1.5">
             <h2
@@ -348,18 +348,18 @@ export function LandingView({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
             {DAILY_BENEFITS.map((item) => {
               const Icon = item.icon;
               return (
                 <div
                   key={item.title}
-                  className="surface-card rounded-2xl border border-white/[0.08] bg-slate-900/65 p-5 backdrop-blur-xl"
+                  className="surface-card min-w-0 rounded-2xl border border-white/[0.08] bg-slate-900/65 p-4 backdrop-blur-xl sm:p-5"
                 >
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-400/15 text-teal-300">
                     <Icon aria-hidden="true" className="h-4 w-4" />
                   </span>
-                  <h3 className="mt-3.5 text-sm font-semibold text-white">
+                  <h3 className="mt-3 text-sm font-semibold text-white sm:mt-3.5">
                     {item.title}
                   </h3>
                   <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
@@ -374,7 +374,7 @@ export function LandingView({
         {/* How it works 3-step strip */}
         <section
           aria-labelledby="how-it-works-heading"
-          className="space-y-5"
+          className="space-y-4 sm:space-y-5"
         >
           <h2
             id="how-it-works-heading"
@@ -383,11 +383,11 @@ export function LandingView({
             How it works
           </h2>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3 md:gap-4">
             {HOW_IT_WORKS.map((step) => (
               <div
                 key={step.step}
-                className="rounded-2xl border border-white/[0.08] bg-slate-900/55 p-5"
+                className="min-w-0 rounded-2xl border border-white/[0.08] bg-slate-900/55 p-4 sm:p-5"
               >
                 <span className="tabular-nums text-xs font-bold tracking-wider text-teal-300">
                   Step {step.step}
@@ -406,33 +406,33 @@ export function LandingView({
         {/* Compact closing CTA band */}
         <section
           aria-labelledby="closing-cta-heading"
-          className="rounded-3xl border border-teal-400/20 bg-gradient-to-r from-teal-500/10 via-slate-900/80 to-emerald-500/10 p-6 sm:p-8"
+          className="rounded-3xl border border-teal-400/20 bg-gradient-to-r from-teal-500/10 via-slate-900/80 to-emerald-500/10 p-5 sm:p-7 lg:p-8"
         >
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
+          <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+            <div className="min-w-0 space-y-1">
               <h2
                 id="closing-cta-heading"
                 className="text-xl font-bold tracking-tight text-white sm:text-2xl"
               >
                 Check your air in seconds
               </h2>
-              <p className="text-sm text-slate-300">
+              <p className="text-sm leading-relaxed text-slate-300">
                 Start with your area or open a live view without creating an
                 account.
               </p>
             </div>
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:shrink-0">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap md:shrink-0">
               <button
                 type="button"
                 onClick={onStartSetup}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-teal-400 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-teal-400 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 sm:w-auto"
               >
                 <span>Start your setup</span>
               </button>
               <button
                 type="button"
                 onClick={onTryLiveWithoutSetup}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 sm:w-auto"
               >
                 Try live without setup
               </button>
@@ -442,7 +442,7 @@ export function LandingView({
       </main>
 
       <footer className="border-t border-white/[0.08] bg-slate-950/80">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 sm:py-5">
           <p className="text-xs leading-relaxed text-slate-400">
             <strong className="font-semibold text-slate-200">
               Not medical advice:
@@ -452,26 +452,26 @@ export function LandingView({
           </p>
           <nav
             aria-label="Landing footer links"
-            className="flex shrink-0 items-center gap-4 text-xs text-slate-400"
+            className="flex shrink-0 flex-wrap items-center gap-4 text-xs text-slate-400"
           >
             <button
               type="button"
               onClick={() => onOpenView('privacy')}
-              className="transition hover:text-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+              className="py-1 transition hover:text-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
             >
               Privacy
             </button>
             <button
               type="button"
               onClick={() => onOpenView('terms')}
-              className="transition hover:text-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+              className="py-1 transition hover:text-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
             >
               Terms
             </button>
             <button
               type="button"
               onClick={() => onOpenView('contact')}
-              className="transition hover:text-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+              className="py-1 transition hover:text-teal-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
             >
               Contact
             </button>
