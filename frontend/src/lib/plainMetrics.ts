@@ -1,4 +1,107 @@
-import type { ConditionsResponse } from '../types/conditions';
+import type { ConditionsResponse, UserSetup } from '../types/conditions';
+
+export type CarryIconKey =
+  | 'mask'
+  | 'glasses'
+  | 'umbrella'
+  | 'jacket'
+  | 'shirt'
+  | 'bottle'
+  | 'check';
+
+export interface CarryChecklistItem {
+  id: string;
+  label: string;
+  icon: CarryIconKey;
+}
+
+function isRainWeatherCode(code: number | null): boolean {
+  if (code === null) {
+    return false;
+  }
+  return (
+    (code >= 51 && code <= 67) ||
+    (code >= 80 && code <= 82) ||
+    (code >= 95 && code <= 99)
+  );
+}
+
+/**
+ * Builds a deterministic, zero-token "Before you step out" carry checklist
+ * from live NAQI, weather conditions, and saved household setup.
+ */
+export function buildCarryChecklist(
+  conditions: ConditionsResponse,
+  setup: UserSetup | null,
+): CarryChecklistItem[] {
+  const items: CarryChecklistItem[] = [];
+  const naqi = conditions.naqi.index;
+  const { temp_c: tempC, feels_like_c: feelsLikeC, humidity_pct: humidityPct } =
+    conditions.weather;
+
+  const members = setup?.members ?? [];
+  const hasOpenCommute =
+    setup?.lifestyle.commute_mode === 'two_wheeler' ||
+    setup?.lifestyle.commute_mode === 'auto_rickshaw' ||
+    members.some(
+      (m) =>
+        m.commute_mode === 'two_wheeler' || m.commute_mode === 'auto_rickshaw',
+    );
+  const hasSensitiveRespiratory = members.some((m) =>
+    m.conditions.some(
+      (c) =>
+        c === 'asthma' ||
+        c === 'copd' ||
+        c === 'allergies_sinusitis' ||
+        c === 'heart_condition' ||
+        c === 'pregnancy',
+    ),
+  );
+  const hasSensitiveEyes = members.some((m) =>
+    m.conditions.includes('sensitive_eyes'),
+  );
+
+  if (
+    naqi >= 201 ||
+    (naqi >= 150 && (hasOpenCommute || hasSensitiveRespiratory))
+  ) {
+    items.push({ id: 'n95_mask', label: 'N95 mask', icon: 'mask' });
+  }
+
+  if (naqi >= 101 && hasSensitiveEyes) {
+    items.push({
+      id: 'eye_care',
+      label: 'Sunglasses / eye drops',
+      icon: 'glasses',
+    });
+  }
+
+  if (isRainWeatherCode(conditions.weather.weather_code)) {
+    items.push({ id: 'umbrella', label: 'Umbrella', icon: 'umbrella' });
+  }
+
+  if (feelsLikeC <= 15) {
+    items.push({ id: 'warm_layer', label: 'Warm layer', icon: 'jacket' });
+  } else if (feelsLikeC >= 30) {
+    items.push({
+      id: 'breathable_layers',
+      label: 'Breathable layers',
+      icon: 'shirt',
+    });
+  }
+
+  if (feelsLikeC >= 28 || (humidityPct >= 75 && tempC >= 26)) {
+    items.push({ id: 'water_bottle', label: 'Water bottle', icon: 'bottle' });
+  }
+
+  if (items.length === 0) {
+    return [
+      { id: 'none_needed', label: 'No special gear needed', icon: 'check' },
+    ];
+  }
+
+  return items.slice(0, 4);
+}
 
 const POLLUTANT_DISPLAY_LABELS: Record<string, string> = {
   pm2_5: 'PM2.5',
