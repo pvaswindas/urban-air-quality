@@ -237,10 +237,17 @@ export function SavedPlacesManager({
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {places.map((place) => {
               const isSelected = activePlaceId === place.id;
+              const subtitle =
+                place.area_name !== null &&
+                place.area_name.trim() !== '' &&
+                place.area_name.trim().toLowerCase() !==
+                  place.city.trim().toLowerCase()
+                  ? `${place.area_name}, ${place.city}`
+                  : place.city;
               return (
                 <div
                   key={place.id}
-                  className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-3.5 transition ${
+                  className={`flex flex-col gap-3 rounded-2xl border p-3.5 transition sm:flex-row sm:items-center sm:justify-between ${
                     isSelected
                       ? 'border-teal-400/45 bg-teal-500/10'
                       : 'border-white/10 bg-slate-950/60'
@@ -252,12 +259,12 @@ export function SavedPlacesManager({
                       onSelectPlace(place);
                       onAfterSelect?.();
                     }}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    className="flex w-full min-w-0 items-center gap-3 text-left sm:flex-1"
                   >
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]">
                       <PlaceCategoryIcon category={place.category} />
                     </span>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <p className="truncate text-sm font-semibold text-white">
                           {place.label}
@@ -270,13 +277,11 @@ export function SavedPlacesManager({
                         )}
                       </div>
                       <p className="truncate text-xs text-slate-400">
-                        {place.area_name !== null
-                          ? `${place.area_name}, ${place.city}`
-                          : place.city}
+                        {subtitle}
                       </p>
                     </div>
                   </button>
-                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                     {!place.is_default && (
                       <button
                         type="button"
