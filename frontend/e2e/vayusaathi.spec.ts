@@ -71,6 +71,43 @@ async function navigateToView(
   await nav.getByRole('button', { name: viewLabel }).click();
 }
 
+async function exploreCityFromHeader(
+  page: Page,
+  isMobile: boolean,
+  cityQuery: string,
+  pickAutocomplete = false,
+): Promise<void> {
+  if (isMobile) {
+    await page.getByTestId('mobile-location-pill').click();
+    const sheet = page.getByRole('dialog', { name: 'Switch location' });
+    await expect(sheet).toBeVisible({ timeout: 5_000 });
+    await sheet.locator('#sheet-city-search').fill(cityQuery);
+    if (pickAutocomplete) {
+      const option = sheet
+        .locator('[role="listbox"] [role="option"] button')
+        .filter({ hasText: new RegExp(cityQuery, 'i') })
+        .first();
+      await expect(option).toBeVisible({ timeout: 10_000 });
+      await option.click();
+    } else {
+      await sheet.getByRole('button', { name: 'Explore' }).click();
+    }
+    return;
+  }
+
+  await page.locator('#topbar-city-search').fill(cityQuery);
+  if (pickAutocomplete) {
+    const option = page
+      .locator('[role="listbox"] [role="option"] button')
+      .filter({ hasText: new RegExp(cityQuery, 'i') })
+      .first();
+    await expect(option).toBeVisible({ timeout: 10_000 });
+    await option.click();
+  } else {
+    await page.getByRole('button', { name: 'Explore' }).click();
+  }
+}
+
 test.describe('VayuSaathi live E2E journeys', () => {
   test('1. Health, Auth Config & Single-Plan Boot', async ({
     page,
@@ -113,6 +150,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
   test('2. Guest Mode & Auth Controls without developer jargon', async ({
     page,
     request,
+    isMobile,
   }) => {
     const monitors = attachMonitors(page);
 
@@ -124,9 +162,20 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     if (authConfig.enabled === true) {
-      await expect(
-        page.getByRole('button', { name: 'Sign in with Google' }).first(),
-      ).toBeVisible();
+      if (isMobile) {
+        await page
+          .getByRole('button', { name: 'Profile & preferences' })
+          .first()
+          .click();
+        await expect(
+          page.getByRole('button', { name: 'Sign in with Google' }).first(),
+        ).toBeVisible();
+        await page.getByRole('button', { name: 'Close' }).click();
+      } else {
+        await expect(
+          page.getByRole('button', { name: 'Sign in with Google' }).first(),
+        ).toBeVisible();
+      }
     }
 
     const bodyText = await page.locator('body').innerText();
@@ -139,6 +188,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
   test('3. City switching triggers fresh 200 OK plans without language toggle', async ({
     page,
+    isMobile,
   }) => {
     const monitors = attachMonitors(page);
 
@@ -155,13 +205,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
         res.url().includes('/api/v1/plan') &&
         res.request().method() === 'POST',
     );
-    await page.locator('#topbar-city-search').fill('Shimla');
-    const shimlaOption = page
-      .locator('[role="listbox"] [role="option"] button')
-      .filter({ hasText: /Shimla/i })
-      .first();
-    await expect(shimlaOption).toBeVisible({ timeout: 10_000 });
-    await shimlaOption.click();
+    await exploreCityFromHeader(page, isMobile, 'Shimla', true);
     const cityPlanRes = await cityPlanPromise;
     expect(cityPlanRes.status()).toBe(200);
     await expect(
@@ -254,6 +298,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
   test('6. Mobile Responsiveness has zero horizontal overflow', async ({
     page,
+    isMobile,
   }) => {
     const monitors = attachMonitors(page);
 
@@ -267,12 +312,28 @@ test.describe('VayuSaathi live E2E journeys', () => {
     }));
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
 
-    await expect(
-      page.getByRole('button', { name: 'Explore' }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Near me' }),
-    ).toBeVisible();
+    if (isMobile) {
+      await expect(page.getByTestId('mobile-location-pill')).toBeVisible();
+      await page.getByTestId('mobile-location-pill').click();
+      const sheet = page.getByRole('dialog', { name: 'Switch location' });
+      await expect(sheet).toBeVisible();
+      await expect(
+        sheet.getByRole('button', { name: 'Explore' }),
+      ).toBeVisible();
+      await expect(
+        sheet.getByRole('button', { name: 'Use live GPS' }),
+      ).toBeVisible();
+      await sheet
+        .getByRole('button', { name: 'Close location switcher' })
+        .click();
+    } else {
+      await expect(
+        page.getByRole('button', { name: 'Explore' }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole('button', { name: 'Near me' }),
+      ).toBeVisible();
+    }
 
     assertNoErrors(monitors);
   });
@@ -368,13 +429,12 @@ test.describe('VayuSaathi live E2E journeys', () => {
       timeout: 10_000,
     });
 
-    await page.locator('#topbar-city-search').fill('Jaipur');
     const explorePromise = page.waitForResponse(
       (res) =>
         res.url().includes('/api/v1/plan') &&
         res.request().method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Explore' }).click();
+    await exploreCityFromHeader(page, isMobile, 'Jaipur', false);
     const exploreRes = await explorePromise;
     expect(exploreRes.status()).toBe(200);
 
@@ -399,6 +459,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
   test('9. Shimmer loaders appear on switch and UI hides raw ISO timestamps', async ({
     page,
+    isMobile,
   }) => {
     const monitors = attachMonitors(page);
 
@@ -406,13 +467,12 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await completeOnboardingViaGuest(page, 'Pune');
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
-    await page.locator('#topbar-city-search').fill('Jaipur');
     const citySwitchPromise = page.waitForResponse(
       (res) =>
         res.url().includes('/api/v1/plan') &&
         res.request().method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Explore' }).click();
+    await exploreCityFromHeader(page, isMobile, 'Jaipur', false);
     await expect(page.locator('.skeleton-shimmer').first()).toBeVisible({
       timeout: 5_000,
     });
@@ -1025,7 +1085,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await expect(
       page.getByRole('heading', { name: 'Household protection' }),
     ).toBeVisible({ timeout: 15_000 });
-    await page.getByRole('button', { name: 'Ananya' }).click();
+    await page.getByRole('button', { name: 'Ananya', exact: true }).click();
     await expect(
       page
         .locator('section[aria-labelledby="household-protection-heading"]')
@@ -1426,7 +1486,12 @@ test.describe('VayuSaathi live E2E journeys', () => {
     );
     await page.getByRole('button', { name: 'Save place' }).click();
     expect((await savePlacePromise).status()).toBe(200);
-    await expect(page.getByText('Central Park').first()).toBeVisible();
+    await expect(
+      page
+        .locator('section[aria-labelledby="manage-places-heading"]')
+        .getByText('Central Park')
+        .first(),
+    ).toBeVisible();
 
     await page.reload();
     await navigateToView(page, isMobile, /Household|My Setup/);
@@ -1448,7 +1513,12 @@ test.describe('VayuSaathi live E2E journeys', () => {
     ).toHaveAttribute('aria-pressed', 'true');
 
     await navigateToView(page, isMobile, 'Places');
-    await expect(page.getByText('Central Park').first()).toBeVisible({
+    await expect(
+      page
+        .locator('section[aria-labelledby="manage-places-heading"]')
+        .getByText('Central Park')
+        .first(),
+    ).toBeVisible({
       timeout: 15_000,
     });
 
@@ -1533,13 +1603,14 @@ test.describe('VayuSaathi live E2E journeys', () => {
     // Add Brother and Sister members and persist setup.
     await navigateToView(page, isMobile, /My Setup|Household/i);
     await page.getByRole('button', { name: 'Add family member' }).click();
+    const relGroup = page.getByRole('group', { name: 'Relationship' });
     await page.locator('#member-name').fill('Rohan');
-    await page.locator('#member-rel').selectOption('brother');
+    await relGroup.getByRole('button', { name: 'Brother', exact: true }).click();
     await page.locator('#member-age-group').selectOption('adult');
     await page.getByRole('button', { name: '+ Add member' }).click();
 
     await page.locator('#member-name').fill('Meera');
-    await page.locator('#member-rel').selectOption('sister');
+    await relGroup.getByRole('button', { name: 'Sister', exact: true }).click();
     await page.locator('#member-age-group').selectOption('adult');
     await page.getByRole('button', { name: '+ Add member' }).click();
 
@@ -1618,6 +1689,159 @@ test.describe('VayuSaathi live E2E journeys', () => {
       timeout: 15_000,
     });
     await expect(page.getByText('Meera (Sister · adult)')).toBeVisible();
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+    assertNoErrors(monitors);
+  });
+
+  test('25. Step 19 compact mobile header, AssistantBar sync, RelationshipPicker, carry strip, and silent GPS fallback', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await completeOnboardingViaGuest(page, 'Pune');
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    // 1. Mobile Header Height & Above-the-Fold Hero (390x844) + Carry Strip
+    if (isMobile) {
+      const headerBox = await page.locator('header').first().boundingBox();
+      expect(headerBox).not.toBeNull();
+      expect(headerBox!.height).toBeLessThanOrEqual(72);
+
+      const assistantSection = page.locator(
+        'section[aria-label="Ask VayuSaathi assistant"]',
+      );
+      const heroSection = page.locator(
+        'section[aria-labelledby="hero-naqi-heading"]',
+      );
+      await expect(assistantSection).toBeVisible();
+      await expect(heroSection).toBeVisible();
+
+      const naqiBox = await heroSection.locator('span.text-5xl').boundingBox();
+      expect(naqiBox).not.toBeNull();
+      expect(naqiBox!.y + naqiBox!.height).toBeLessThanOrEqual(844);
+
+      await page.getByTestId('mobile-location-pill').click();
+      const sheet = page.getByRole('dialog', { name: 'Switch location' });
+      await expect(sheet).toBeVisible();
+      await sheet
+        .getByRole('button', { name: 'Close location switcher' })
+        .click();
+      await expect(sheet).toHaveCount(0);
+    }
+
+    const carryStrip = page.locator('div[aria-label="Before you step out"]');
+    await expect(carryStrip).toBeVisible();
+    await expect(carryStrip.getByText('Before you step out')).toBeVisible();
+
+    // 2. Assistant Bar Personalization & Explore Sync (no "Riya" or "Grounded")
+    const assistantTextBefore = await page
+      .locator('section[aria-label="Ask VayuSaathi assistant"]')
+      .innerText();
+    expect(assistantTextBefore).not.toContain('Riya');
+    expect(assistantTextBefore).not.toMatch(/Grounded/i);
+    expect(assistantTextBefore).toContain('Live for Pune');
+
+    const jaipurPlanPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/plan') &&
+        res.request().method() === 'POST',
+    );
+    await exploreCityFromHeader(page, isMobile, 'Jaipur', true);
+    expect((await jaipurPlanPromise).status()).toBe(200);
+    await expect(
+      page
+        .locator('section[aria-label="Ask VayuSaathi assistant"]')
+        .getByText('Live for Jaipur'),
+    ).toBeVisible({ timeout: 20_000 });
+
+    // 3. Dark Relationship Chip Picker (no native <select> for relationship)
+    await navigateToView(page, isMobile, /My Setup|Household/i);
+    await page.getByRole('button', { name: 'Add family member' }).click();
+    await expect(page.locator('#member-rel')).toHaveCount(0);
+    const relPicker = page.getByRole('group', { name: 'Relationship' });
+    await expect(relPicker).toBeVisible();
+    const brotherChip = relPicker.getByRole('button', {
+      name: 'Brother',
+      exact: true,
+    });
+    await brotherChip.click();
+    await expect(brotherChip).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#member-name').fill('Arjun');
+    await page.getByRole('button', { name: '+ Add member' }).click();
+    const saveSetupPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/setup') &&
+        res.request().method() === 'PUT',
+    );
+    await page
+      .getByRole('button', { name: 'Save setup & refresh plan' })
+      .click();
+    expect((await saveSetupPromise).status()).toBe(200);
+
+    // 4. Silent GPS Fallback to Default Place (never shows red error alert box)
+    await navigateToView(page, isMobile, 'Places');
+    await page.locator('#place-autocomplete').fill('Pune');
+    const puneOpt = page
+      .locator('[role="listbox"] [role="option"] button')
+      .filter({ hasText: /Pune/i })
+      .first();
+    await expect(puneOpt).toBeVisible({ timeout: 10_000 });
+    await puneOpt.click();
+    await page.locator('#place-label').fill('Home');
+    const saveHomePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/account/places') &&
+        res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save place' }).click();
+    expect((await saveHomePromise).status()).toBe(200);
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: {
+          getCurrentPosition: (
+            _success: unknown,
+            errorCallback?: (err: { code: number; message: string }) => void,
+          ) => {
+            if (errorCallback) {
+              errorCallback({ code: 1, message: 'Permission denied' });
+            }
+          },
+          watchPosition: () => 0,
+          clearWatch: () => undefined,
+        },
+      });
+    });
+
+    await page.getByRole('button', { name: 'Refresh live location' }).click();
+    await expect(
+      page.getByText(/Live GPS is off\. Showing your default place \(Home\)/i),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(
+      page.locator('div[aria-live="polite"] > div[role="alert"]'),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(/Location permission was denied/i),
+    ).toHaveCount(0);
+
+    await navigateToView(page, isMobile, 'Today');
+    await expect(
+      page
+        .locator('section[aria-label="Ask VayuSaathi assistant"]')
+        .getByText('Live for Pune'),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.locator('input[placeholder="Ask about Arjun\'s routine..."]'),
+    ).toBeVisible();
 
     const overflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
