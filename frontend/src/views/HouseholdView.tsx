@@ -157,6 +157,8 @@ function inferLivingSetupOnMemberAdd(
   }
   if (
     rel === 'parent' ||
+    rel === 'father' ||
+    rel === 'mother' ||
     rel === 'grandparent' ||
     rel === 'elderly' ||
     ageGroup === 'senior'

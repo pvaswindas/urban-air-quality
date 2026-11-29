@@ -21,7 +21,7 @@ export function RelationshipPicker({
       <div
         role="group"
         aria-label={label}
-        className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4"
       >
         {RELATIONSHIP_OPTIONS.map((option) => {
           const selected = value === option.value;

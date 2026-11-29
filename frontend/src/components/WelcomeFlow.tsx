@@ -417,9 +417,13 @@ export function WelcomeFlow({
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-flow-title"
-      className="fixed inset-0 z-50 overflow-x-hidden overflow-y-auto bg-slate-950 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-teal-500/15 via-slate-950 to-slate-950 px-4 py-6 text-slate-100 sm:flex sm:items-center sm:justify-center sm:px-6"
+      className="fixed inset-0 z-50 flex flex-col overflow-x-hidden overflow-y-auto bg-slate-950 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-teal-500/15 via-slate-950 to-slate-950 px-4 py-6 text-slate-100 sm:px-6 sm:py-8"
     >
-      <div className="mx-auto w-full max-w-lg rounded-3xl border border-white/[0.08] bg-slate-900/75 p-6 shadow-2xl backdrop-blur-xl sm:p-8">
+      <div
+        className={`mx-auto my-auto w-full rounded-3xl border border-white/[0.08] bg-slate-900/75 p-6 shadow-2xl backdrop-blur-xl sm:p-8 ${
+          step === 3 ? 'max-w-4xl' : 'max-w-lg'
+        }`}
+      >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span
@@ -594,7 +598,7 @@ export function WelcomeFlow({
             <div
               role="group"
               aria-label="Household options"
-              className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+              className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
             >
               {AUDIENCE_OPTIONS.map((option) => {
                 const selected = audience === option.id;
@@ -650,170 +654,176 @@ export function WelcomeFlow({
             </div>
 
             {audience !== 'just_me' && (
-              <div className="space-y-4 rounded-2xl border border-white/10 bg-slate-950/60 p-4">
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Quick-add household member (optional)
-                  </p>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <div>
-                      <label
-                        htmlFor="welcome-member-name"
-                        className="block text-[11px] font-medium text-slate-300"
-                      >
-                        Name
-                      </label>
-                      <input
-                        id="welcome-member-name"
-                        type="text"
-                        value={memberName}
-                        onChange={(e) => setMemberName(e.target.value)}
-                        placeholder="e.g. Ananya"
-                        className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="welcome-member-age"
-                        className="block text-[11px] font-medium text-slate-300"
-                      >
-                        Age group
-                      </label>
-                      <select
-                        id="welcome-member-age"
-                        value={memberAgeGroup}
-                        onChange={(e) =>
-                          setMemberAgeGroup(e.target.value as AgeGroupType)
-                        }
-                        className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
-                      >
-                        <option value="infant">Infant (0-2)</option>
-                        <option value="child">Child (3-12)</option>
-                        <option value="teen">Teen (13-17)</option>
-                        <option value="adult">Adult (18-59)</option>
-                        <option value="senior">Senior (60+)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <RelationshipPicker
-                    value={memberRel}
-                    onChange={setMemberRel}
-                    label="Relationship"
-                  />
-
-                  <div>
-                    <span className="block text-[11px] font-medium text-slate-300">
-                      Health sensitivities
-                    </span>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {QUICK_CONDITIONS.map((cond) => {
-                        const active = memberConditions.includes(cond.value);
-                        return (
-                          <button
-                            key={cond.value}
-                            type="button"
-                            onClick={() => toggleCondition(cond.value)}
-                            className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-medium transition ${
-                              active
-                                ? 'border-teal-400 bg-teal-400/20 text-teal-200'
-                                : 'border-white/10 text-slate-300 hover:border-white/25'
-                            }`}
-                          >
-                            {cond.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleAddMember}
-                    disabled={memberName.trim() === ''}
-                    className="min-h-[44px] rounded-xl border border-teal-400/40 bg-teal-400/15 px-3.5 py-2 text-xs font-semibold text-teal-200 transition hover:bg-teal-400/25 disabled:opacity-40"
-                  >
-                    + Add member
-                  </button>
-
-                  {members.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {members.map((m) => (
-                        <span
-                          key={m.id}
-                          className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-slate-200"
+              <div className="rounded-2xl border border-white/10 bg-slate-950/60 p-4 sm:p-5">
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                  <div className="space-y-3 lg:col-span-7">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      Quick-add household member (optional)
+                    </p>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="welcome-member-name"
+                          className="block text-[11px] font-medium text-slate-300"
                         >
-                          {m.name} ({formatRelationshipLabel(m.relationship)})
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setMembers((prev) =>
-                                prev.filter((item) => item.id !== m.id),
-                              )
-                            }
-                            aria-label={`Remove ${m.name}`}
-                            className="text-slate-400 hover:text-rose-300"
-                          >
-                            ×
-                          </button>
-                        </span>
-                      ))}
+                          Name
+                        </label>
+                        <input
+                          id="welcome-member-name"
+                          type="text"
+                          value={memberName}
+                          onChange={(e) => setMemberName(e.target.value)}
+                          placeholder="e.g. Ananya"
+                          className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="welcome-member-age"
+                          className="block text-[11px] font-medium text-slate-300"
+                        >
+                          Age group
+                        </label>
+                        <select
+                          id="welcome-member-age"
+                          value={memberAgeGroup}
+                          onChange={(e) =>
+                            setMemberAgeGroup(e.target.value as AgeGroupType)
+                          }
+                          className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+                        >
+                          <option value="infant">Infant (0-2)</option>
+                          <option value="child">Child (3-12)</option>
+                          <option value="teen">Teen (13-17)</option>
+                          <option value="adult">Adult (18-59)</option>
+                          <option value="senior">Senior (60+)</option>
+                        </select>
+                      </div>
                     </div>
-                  )}
-                </div>
 
-                <div className="grid grid-cols-1 gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="welcome-commute"
-                      className="block text-[11px] font-medium text-slate-300"
-                    >
-                      Typical commute
-                    </label>
-                    <select
-                      id="welcome-commute"
-                      value={commuteMode}
-                      onChange={(e) =>
-                        setCommuteMode(e.target.value as CommuteModeType)
-                      }
-                      className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
-                    >
-                      <option value="none">None / minimal</option>
-                      <option value="two_wheeler">Two-wheeler</option>
-                      <option value="auto_rickshaw">
-                        Auto-rickshaw / Open-air cab
-                      </option>
-                      <option value="car_ac">Car (AC)</option>
-                      <option value="public_transit">Public transit</option>
-                      <option value="walk_cycle">Walk / cycle</option>
-                    </select>
+                    <RelationshipPicker
+                      value={memberRel}
+                      onChange={setMemberRel}
+                      label="Relationship"
+                    />
                   </div>
 
-                  <div className="flex flex-col justify-end gap-2">
-                    <button
-                      type="button"
-                      aria-pressed={hasHepa}
-                      onClick={() => setHasHepa((prev) => !prev)}
-                      className={`min-h-[44px] rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
-                        hasHepa
-                          ? 'border-teal-400 bg-teal-400/15 text-teal-200'
-                          : 'border-white/10 bg-slate-900 text-slate-300'
-                      }`}
-                    >
-                      {hasHepa ? 'Using HEPA air purifier' : '+ HEPA air purifier at home'}
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={hasMask}
-                      onClick={() => setHasMask((prev) => !prev)}
-                      className={`min-h-[44px] rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
-                        hasMask
-                          ? 'border-teal-400 bg-teal-400/15 text-teal-200'
-                          : 'border-white/10 bg-slate-900 text-slate-300'
-                      }`}
-                    >
-                      {hasMask ? 'Have N95 / FFP2 mask' : '+ N95 / FFP2 mask available'}
-                    </button>
+                  <div className="flex flex-col justify-between space-y-4 lg:col-span-5 lg:border-l lg:border-white/10 lg:pl-5">
+                    <div className="space-y-3">
+                      <div>
+                        <span className="block text-[11px] font-medium text-slate-300">
+                          Health sensitivities
+                        </span>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {QUICK_CONDITIONS.map((cond) => {
+                            const active = memberConditions.includes(cond.value);
+                            return (
+                              <button
+                                key={cond.value}
+                                type="button"
+                                onClick={() => toggleCondition(cond.value)}
+                                className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-medium transition ${
+                                  active
+                                    ? 'border-teal-400 bg-teal-400/20 text-teal-200'
+                                    : 'border-white/10 text-slate-300 hover:border-white/25'
+                                }`}
+                              >
+                                {cond.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleAddMember}
+                        disabled={memberName.trim() === ''}
+                        className="min-h-[44px] rounded-xl border border-teal-400/40 bg-teal-400/15 px-3.5 py-2 text-xs font-semibold text-teal-200 transition hover:bg-teal-400/25 disabled:opacity-40"
+                      >
+                        + Add member
+                      </button>
+
+                      {members.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {members.map((m) => (
+                            <span
+                              key={m.id}
+                              className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-slate-200"
+                            >
+                              {m.name} ({formatRelationshipLabel(m.relationship)})
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setMembers((prev) =>
+                                    prev.filter((item) => item.id !== m.id),
+                                  )
+                                }
+                                aria-label={`Remove ${m.name}`}
+                                className="text-slate-400 hover:text-rose-300"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-2.5 border-t border-white/10 pt-3">
+                      <div>
+                        <label
+                          htmlFor="welcome-commute"
+                          className="block text-[11px] font-medium text-slate-300"
+                        >
+                          Typical commute
+                        </label>
+                        <select
+                          id="welcome-commute"
+                          value={commuteMode}
+                          onChange={(e) =>
+                            setCommuteMode(e.target.value as CommuteModeType)
+                          }
+                          className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+                        >
+                          <option value="none">None / minimal</option>
+                          <option value="two_wheeler">Two-wheeler</option>
+                          <option value="auto_rickshaw">
+                            Auto-rickshaw / Open-air cab
+                          </option>
+                          <option value="car_ac">Car (AC)</option>
+                          <option value="public_transit">Public transit</option>
+                          <option value="walk_cycle">Walk / cycle</option>
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                        <button
+                          type="button"
+                          aria-pressed={hasHepa}
+                          onClick={() => setHasHepa((prev) => !prev)}
+                          className={`min-h-[44px] rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
+                            hasHepa
+                              ? 'border-teal-400 bg-teal-400/15 text-teal-200'
+                              : 'border-white/10 bg-slate-900 text-slate-300'
+                          }`}
+                        >
+                          {hasHepa ? 'Using HEPA air purifier' : '+ HEPA air purifier at home'}
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={hasMask}
+                          onClick={() => setHasMask((prev) => !prev)}
+                          className={`min-h-[44px] rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
+                            hasMask
+                              ? 'border-teal-400 bg-teal-400/15 text-teal-200'
+                              : 'border-white/10 bg-slate-900 text-slate-300'
+                          }`}
+                        >
+                          {hasMask ? 'Have N95 / FFP2 mask' : '+ N95 / FFP2 mask available'}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

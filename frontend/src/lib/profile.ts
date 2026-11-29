@@ -40,7 +40,8 @@ export const RELATIONSHIP_OPTIONS: ReadonlyArray<{
 }> = [
   { value: 'partner', label: 'Partner' },
   { value: 'child', label: 'Child' },
-  { value: 'parent', label: 'Parent' },
+  { value: 'father', label: 'Father' },
+  { value: 'mother', label: 'Mother' },
   { value: 'grandparent', label: 'Grandparent' },
   { value: 'brother', label: 'Brother' },
   { value: 'sister', label: 'Sister' },
@@ -58,6 +59,9 @@ export const RELATIONSHIP_OPTIONS: ReadonlyArray<{
 export function formatRelationshipLabel(relationship: string): string {
   if (relationship === 'self') {
     return 'Self';
+  }
+  if (relationship === 'parent') {
+    return 'Parent';
   }
   if (relationship === 'elderly') {
     return 'Grandparent / Senior';
