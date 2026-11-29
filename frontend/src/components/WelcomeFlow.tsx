@@ -5,10 +5,7 @@ import {
   saveAccountSetup,
 } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import {
-  formatRelationshipLabel,
-  RELATIONSHIP_OPTIONS,
-} from '../lib/profile';
+import { formatRelationshipLabel } from '../lib/profile';
 import type {
   AccountResponse,
   AgeGroupType,
@@ -26,6 +23,7 @@ import type {
 } from '../types/conditions';
 import type { UserProfile } from '../types/profile';
 import { LocationAutocomplete } from './LocationAutocomplete';
+import { RelationshipPicker } from './RelationshipPicker';
 
 export interface ChosenLocation {
   lat: number;
@@ -657,8 +655,8 @@ export function WelcomeFlow({
                   <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                     Quick-add household member (optional)
                   </p>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                    <div className="sm:col-span-1">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
                       <label
                         htmlFor="welcome-member-name"
                         className="block text-[11px] font-medium text-slate-300"
@@ -673,28 +671,6 @@ export function WelcomeFlow({
                         placeholder="e.g. Ananya"
                         className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
                       />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="welcome-member-rel"
-                        className="block text-[11px] font-medium text-slate-300"
-                      >
-                        Relationship
-                      </label>
-                      <select
-                        id="welcome-member-rel"
-                        value={memberRel}
-                        onChange={(e) =>
-                          setMemberRel(e.target.value as RelationshipType)
-                        }
-                        className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
-                      >
-                        {RELATIONSHIP_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
                     </div>
                     <div>
                       <label
@@ -719,6 +695,12 @@ export function WelcomeFlow({
                       </select>
                     </div>
                   </div>
+
+                  <RelationshipPicker
+                    value={memberRel}
+                    onChange={setMemberRel}
+                    label="Relationship"
+                  />
 
                   <div>
                     <span className="block text-[11px] font-medium text-slate-300">

@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchAccountMe, saveAccountSetup } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import {
-  formatRelationshipLabel,
-  RELATIONSHIP_OPTIONS,
-} from '../lib/profile';
+import { formatRelationshipLabel } from '../lib/profile';
 import type {
   AccountResponse,
   AgeGroupType,
@@ -24,6 +21,7 @@ import type {
   UserSetup,
   WorkModeType,
 } from '../types/conditions';
+import { RelationshipPicker } from './RelationshipPicker';
 
 interface SetupModalProps {
   isOpen: boolean;
@@ -547,7 +545,12 @@ export function SetupModal({
                 <h3 className="text-sm font-semibold text-white">
                   Add household member
                 </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <RelationshipPicker
+                  value={memberRel}
+                  onChange={setMemberRel}
+                  label="Relationship"
+                />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label
                       htmlFor="member-name"
@@ -563,29 +566,6 @@ export function SetupModal({
                       placeholder="e.g. Kabir"
                       className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
                     />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="member-rel"
-                      className="block text-xs font-medium text-slate-300"
-                    >
-                      Relationship
-                    </label>
-                    <select
-                      id="member-rel"
-                      value={memberRel}
-                      onChange={(e) =>
-                        setMemberRel(e.target.value as RelationshipType)
-                      }
-                      className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                    >
-                      <option value="self">Self</option>
-                      {RELATIONSHIP_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
                   </div>
                   <div>
                     <label
