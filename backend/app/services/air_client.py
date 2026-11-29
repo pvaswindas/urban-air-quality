@@ -4,9 +4,10 @@ import logging
 from dataclasses import dataclass, field
 
 import httpx
-from cachetools import TTLCache
+from cachetools import LRUCache, TTLCache
 
 from app.schemas.conditions import HourlyPm25Point, PollutantReadings
+from app.services.http_retry import get_json_with_retry
 from app.services.location import haversine_km
 
 logger = logging.getLogger(__name__)
@@ -14,12 +15,16 @@ logger = logging.getLogger(__name__)
 OPENAQ_LOCATIONS_URL = "https://api.openaq.org/v3/locations"
 OPEN_METEO_AQ_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 HTTP_TIMEOUT_SECONDS = 10.0
+SAFE_AIR_ERROR = (
+    "Unable to refresh live air and weather right now. Please try again in a moment."
+)
 
 _air_cache: TTLCache[str, "AirQualityBundle"] = TTLCache(maxsize=128, ttl=900)
+_stale_cache: LRUCache[str, "AirQualityBundle"] = LRUCache(maxsize=256)
 
 
 class ExternalAirQualityError(Exception):
-    """Raised when both OpenAQ and Open-Meteo air quality lookups fail."""
+    """Raised when air quality lookups fail and no stale reading is available."""
 
 
 @dataclass(frozen=True)
@@ -29,7 +34,7 @@ class AirQualityBundle:
     Attributes:
         pollutants: Current pollutant concentrations in CPCB-compatible units.
         hourly_pm25: Next 24-hour hourly PM2.5 forecast points.
-        is_fallback: True if Open-Meteo AQ was used for current readings.
+        is_fallback: True if modelled air quality was used for current readings.
         data_sources: Provenance labels describing data origins.
         sensor_distance_km: Haversine distance to matched OpenAQ station, if any.
         hourly_pm25_48h: Extended 48-hour hourly PM2.5 forecast points.
@@ -44,8 +49,9 @@ class AirQualityBundle:
 
 
 def clear_air_cache() -> None:
-    """Clear the in-memory air quality TTL cache."""
+    """Clear the primary and stale in-memory air quality caches."""
     _air_cache.clear()
+    _stale_cache.clear()
 
 
 def _parse_openaq_pollutants(
@@ -204,48 +210,49 @@ async def _fetch_open_meteo_aq(
         "timezone": "auto",
     }
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
-            response = await client.get(OPEN_METEO_AQ_URL, params=params)
-            response.raise_for_status()
-            payload = response.json()
-    except httpx.HTTPError as exc:
-        logger.error("Open-Meteo AQ request failed for %.2f,%.2f: %s", lat, lon, exc)
-        raise ExternalAirQualityError(
-            "Unable to fetch air quality data from Open-Meteo."
-        ) from exc
+        payload = await get_json_with_retry(
+            OPEN_METEO_AQ_URL,
+            params=params,
+            timeout=HTTP_TIMEOUT_SECONDS,
+        )
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.error(
+            "Upstream AQ request failed for %.2f,%.2f: %s",
+            lat,
+            lon,
+            type(exc).__name__,
+        )
+        raise ExternalAirQualityError(SAFE_AIR_ERROR) from exc
 
-    current = payload.get("current", {})
+    current_raw = payload.get("current")
+    current = current_raw if isinstance(current_raw, dict) else {}
     co_ug = current.get("carbon_monoxide")
-    co_mg = round(float(co_ug) / 1000.0, 3) if co_ug is not None else None
+    co_mg = round(float(co_ug) / 1000.0, 3) if isinstance(co_ug, (int, float)) else None
+
+    def _round_opt(key: str) -> float | None:
+        val = current.get(key)
+        return round(float(val), 2) if isinstance(val, (int, float)) else None
 
     pollutants = PollutantReadings(
-        pm2_5=round(float(current["pm2_5"]), 2)
-        if current.get("pm2_5") is not None
-        else None,
-        pm10=round(float(current["pm10"]), 2)
-        if current.get("pm10") is not None
-        else None,
-        no2=round(float(current["nitrogen_dioxide"]), 2)
-        if current.get("nitrogen_dioxide") is not None
-        else None,
-        so2=round(float(current["sulphur_dioxide"]), 2)
-        if current.get("sulphur_dioxide") is not None
-        else None,
+        pm2_5=_round_opt("pm2_5"),
+        pm10=_round_opt("pm10"),
+        no2=_round_opt("nitrogen_dioxide"),
+        so2=_round_opt("sulphur_dioxide"),
         co_mg_m3=co_mg,
-        o3=round(float(current["ozone"]), 2)
-        if current.get("ozone") is not None
-        else None,
+        o3=_round_opt("ozone"),
     )
 
-    hourly = payload.get("hourly", {})
+    hourly_raw = payload.get("hourly")
+    hourly = hourly_raw if isinstance(hourly_raw, dict) else {}
     times = hourly.get("time", [])
     pm25_series = hourly.get("pm2_5", [])
     hourly_points: list[HourlyPm25Point] = []
-    for time_str, pm_val in zip(times, pm25_series, strict=False):
-        if pm_val is not None:
-            hourly_points.append(
-                HourlyPm25Point(time=str(time_str), pm2_5=round(float(pm_val), 2))
-            )
+    if isinstance(times, list) and isinstance(pm25_series, list):
+        for time_str, pm_val in zip(times, pm25_series, strict=False):
+            if isinstance(pm_val, (int, float)):
+                hourly_points.append(
+                    HourlyPm25Point(time=str(time_str), pm2_5=round(float(pm_val), 2))
+                )
 
     return pollutants, hourly_points
 
@@ -255,7 +262,7 @@ async def fetch_air_quality(
     lon: float,
     openaq_api_key: str,
 ) -> AirQualityBundle:
-    """Fetch air quality data using OpenAQ v3 with Open-Meteo fallback and caching.
+    """Fetch air quality data with retry, TTL cache, and stale-cache fallback.
 
     Args:
         lat: Latitude in decimal degrees.
@@ -266,7 +273,7 @@ async def fetch_air_quality(
         AirQualityBundle with current readings, 24h forecast, and provenance.
 
     Raises:
-        ExternalAirQualityError: If Open-Meteo Air Quality also fails.
+        ExternalAirQualityError: If upstream AQ fails and no stale cache exists.
     """
     cache_key = f"{lat:.2f},{lon:.2f}"
     cached = _air_cache.get(cache_key)
@@ -274,7 +281,18 @@ async def fetch_air_quality(
         return cached
 
     openaq_match = await _fetch_openaq_current(lat, lon, openaq_api_key)
-    meteo_readings, hourly_pm25_48h = await _fetch_open_meteo_aq(lat, lon)
+    try:
+        meteo_readings, hourly_pm25_48h = await _fetch_open_meteo_aq(lat, lon)
+    except ExternalAirQualityError:
+        stale = _stale_cache.get(cache_key)
+        if stale is not None:
+            logger.warning(
+                "Returning stale cached air quality for %s after upstream failure.",
+                cache_key,
+            )
+            return stale
+        raise
+
     hourly_pm25_24h = hourly_pm25_48h[:24]
 
     if openaq_match is not None:
@@ -300,4 +318,5 @@ async def fetch_air_quality(
         )
 
     _air_cache[cache_key] = bundle
+    _stale_cache[cache_key] = bundle
     return bundle

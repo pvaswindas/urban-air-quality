@@ -4,9 +4,11 @@ import logging
 from dataclasses import dataclass
 
 import httpx
-from cachetools import TTLCache
+from cachetools import LRUCache, TTLCache
 
 from app.schemas.conditions import LocationInfo, WeatherSnapshot
+from app.services.http_retry import get_json_with_retry
+from app.services.location import rank_geocode_results
 from app.services.rules import COLD_ALERT_MODERATE_C
 
 logger = logging.getLogger(__name__)
@@ -14,6 +16,9 @@ logger = logging.getLogger(__name__)
 OPEN_METEO_GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 HTTP_TIMEOUT_SECONDS = 10.0
+SAFE_WEATHER_ERROR = (
+    "Unable to refresh live air and weather right now. Please try again in a moment."
+)
 
 _BUILTIN_CITIES: dict[str, LocationInfo] = {
     "delhi": LocationInfo(
@@ -117,6 +122,7 @@ _BUILTIN_CITIES: dict[str, LocationInfo] = {
 }
 
 _weather_cache: TTLCache[str, "WeatherBundle"] = TTLCache(maxsize=128, ttl=900)
+_stale_cache: LRUCache[str, "WeatherBundle"] = LRUCache(maxsize=256)
 
 
 class LocationNotFoundError(Exception):
@@ -124,7 +130,7 @@ class LocationNotFoundError(Exception):
 
 
 class ExternalWeatherError(Exception):
-    """Raised when Open-Meteo weather data cannot be fetched."""
+    """Raised when upstream weather data cannot be fetched."""
 
 
 @dataclass(frozen=True)
@@ -141,12 +147,13 @@ class WeatherBundle:
 
 
 def clear_weather_cache() -> None:
-    """Clear the in-memory weather TTL cache."""
+    """Clear the primary and stale in-memory weather caches."""
     _weather_cache.clear()
+    _stale_cache.clear()
 
 
 async def resolve_city(city: str) -> LocationInfo:
-    """Resolve a city name to coordinates using built-in cities or Open-Meteo.
+    """Resolve a city name to coordinates using built-in cities or geocoding.
 
     Args:
         city: City name query string.
@@ -166,35 +173,41 @@ async def resolve_city(city: str) -> LocationInfo:
 
     params: dict[str, str | int] = {
         "name": city.strip(),
-        "count": 1,
+        "count": 10,
         "language": "en",
         "format": "json",
     }
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
-            response = await client.get(OPEN_METEO_GEOCODE_URL, params=params)
-            response.raise_for_status()
-            payload = response.json()
-    except httpx.HTTPError as exc:
-        logger.warning("Open-Meteo geocoding failed for %s: %s", city, exc)
-        raise LocationNotFoundError(f"Could not geocode city '{city}'.") from exc
+        payload = await get_json_with_retry(
+            OPEN_METEO_GEOCODE_URL,
+            params=params,
+            timeout=HTTP_TIMEOUT_SECONDS,
+        )
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Geocoding failed for %s: %s", city, type(exc).__name__)
+        raise LocationNotFoundError(
+            f"Could not find location '{city}'. Try selecting a city from search."
+        ) from exc
 
     results = payload.get("results")
     if not isinstance(results, list) or not results:
         raise LocationNotFoundError(f"City '{city}' was not found.")
 
-    first = results[0]
+    ranked = rank_geocode_results(results, city.strip())
+    if not ranked:
+        raise LocationNotFoundError(f"City '{city}' was not found.")
+    first = ranked[0]
     return LocationInfo(
         name=str(first.get("name", city.strip())),
-        lat=float(first["latitude"]),
-        lon=float(first["longitude"]),
+        lat=float(str(first["latitude"])),
+        lon=float(str(first["longitude"])),
         country=str(first.get("country", "Unknown")),
         admin1=str(first["admin1"]) if first.get("admin1") else None,
     )
 
 
 async def fetch_weather(lat: float, lon: float) -> WeatherBundle:
-    """Fetch current and 24-hour hourly weather from Open-Meteo with TTL caching.
+    """Fetch current and 48-hour hourly weather with retry, TTL, and stale cache.
 
     Args:
         lat: Latitude in decimal degrees.
@@ -204,7 +217,7 @@ async def fetch_weather(lat: float, lon: float) -> WeatherBundle:
         WeatherBundle containing current snapshot and hourly temperatures.
 
     Raises:
-        ExternalWeatherError: If the Open-Meteo weather request fails.
+        ExternalWeatherError: If upstream weather fails and no stale cache exists.
     """
     cache_key = f"{lat:.2f},{lon:.2f}"
     cached = _weather_cache.get(cache_key)
@@ -223,17 +236,24 @@ async def fetch_weather(lat: float, lon: float) -> WeatherBundle:
         "timezone": "auto",
     }
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
-            response = await client.get(OPEN_METEO_FORECAST_URL, params=params)
-            response.raise_for_status()
-            payload = response.json()
-    except httpx.HTTPError as exc:
-        logger.error("Open-Meteo weather request failed for %s: %s", cache_key, exc)
-        raise ExternalWeatherError(
-            "Unable to fetch weather forecast from Open-Meteo."
-        ) from exc
+        payload = await get_json_with_retry(
+            OPEN_METEO_FORECAST_URL,
+            params=params,
+            timeout=HTTP_TIMEOUT_SECONDS,
+        )
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning(
+            "Weather upstream failed for %s (%s); checking stale cache.",
+            cache_key,
+            type(exc).__name__,
+        )
+        stale = _stale_cache.get(cache_key)
+        if stale is not None:
+            return stale
+        raise ExternalWeatherError(SAFE_WEATHER_ERROR) from exc
 
-    current = payload.get("current", {})
+    current_raw = payload.get("current")
+    current = current_raw if isinstance(current_raw, dict) else {}
     temp_c = float(current.get("temperature_2m", 0.0))
     feels_like_c = float(current.get("apparent_temperature", temp_c))
     humidity_pct = float(current.get("relative_humidity_2m", 0.0))
@@ -250,14 +270,17 @@ async def fetch_weather(lat: float, lon: float) -> WeatherBundle:
         weather_code=weather_code,
     )
 
-    hourly = payload.get("hourly", {})
+    hourly_raw = payload.get("hourly")
+    hourly = hourly_raw if isinstance(hourly_raw, dict) else {}
     times = hourly.get("time", [])
     temps = hourly.get("temperature_2m", [])
     hourly_temps: dict[str, float] = {}
-    for time_str, temp_val in zip(times, temps, strict=False):
-        if temp_val is not None:
-            hourly_temps[str(time_str)] = float(temp_val)
+    if isinstance(times, list) and isinstance(temps, list):
+        for time_str, temp_val in zip(times, temps, strict=False):
+            if temp_val is not None:
+                hourly_temps[str(time_str)] = float(temp_val)
 
     bundle = WeatherBundle(snapshot=snapshot, hourly_temps=hourly_temps)
     _weather_cache[cache_key] = bundle
+    _stale_cache[cache_key] = bundle
     return bundle
