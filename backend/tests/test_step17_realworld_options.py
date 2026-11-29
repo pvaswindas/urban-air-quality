@@ -151,7 +151,7 @@ async def test_put_account_setup_persists_step17_realworld_fields() -> None:
         ],
     }
 
-    headers = {"X-Guest-ID": "guest-step17-schema"}
+    headers = {"X-Guest-ID": "guest-step17-schema-000001"}
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         put_resp = await client.put(

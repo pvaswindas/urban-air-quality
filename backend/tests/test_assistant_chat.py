@@ -181,7 +181,7 @@ async def test_assistant_chat_gemini_and_guardrails() -> None:
         return_value=SimpleNamespace(text=draft.model_dump_json())
     )
 
-    headers = {"X-Guest-ID": "guest-step16-gemini"}
+    headers = {"X-Guest-ID": "guest-step16-gemini-0001"}
     transport = ASGITransport(app=app)
     with patch("app.services.assistant.genai.Client", return_value=mock_client):
         async with AsyncClient(
@@ -221,7 +221,7 @@ async def test_assistant_chat_gemini_and_guardrails() -> None:
 async def test_assistant_chat_deterministic_fallback_and_saved_location() -> None:
     """Verify deterministic fallback resolves saved home location and member context."""
     _mock_48h_open_meteo(pm25=115.0)
-    headers = {"X-Guest-ID": "guest-step16-fallback"}
+    headers = {"X-Guest-ID": "guest-step16-fallback-0001"}
     transport = ASGITransport(app=app)
 
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
@@ -253,7 +253,7 @@ async def test_assistant_chat_deterministic_fallback_and_saved_location() -> Non
 
 async def test_saved_plans_crud_cap_and_404() -> None:
     """Verify GET/POST/DELETE /account/saved-plans, max-12 cap, and 404 handling."""
-    headers = {"X-Guest-ID": "guest-step16-crud"}
+    headers = {"X-Guest-ID": "guest-step16-crud-000001"}
     transport = ASGITransport(app=app)
 
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
@@ -306,7 +306,7 @@ async def test_saved_plans_crud_cap_and_404() -> None:
 
 async def test_guest_migration_preserves_saved_assistant_plans() -> None:
     """Verify guest-to-Google migration copies saved assistant plans."""
-    guest_id = "guest-step16-migrate"
+    guest_id = "guest-step16-migrate-0001"
     transport = ASGITransport(app=app)
 
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:

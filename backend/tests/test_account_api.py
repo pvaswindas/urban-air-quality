@@ -117,7 +117,8 @@ async def test_auth_config_enabled_and_disabled_states() -> None:
 
 async def test_guest_mode_get_and_put_account_setup() -> None:
     """Verify Guest Mode X-Guest-ID can read and save rich UserSetup."""
-    headers = {"X-Guest-ID": "guest-device-12345"}
+    guest_id = "guest-device-1234567890abcd"
+    headers = {"X-Guest-ID": guest_id}
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         put_resp = await client.put(
@@ -130,7 +131,7 @@ async def test_guest_mode_get_and_put_account_setup() -> None:
     assert put_resp.status_code == 200
     assert me_resp.status_code == 200
     data = me_resp.json()
-    assert data["user_id"] == "guest_guest-device-12345"
+    assert data["user_id"] == f"guest_{guest_id}"
     assert data["is_authenticated"] is False
     assert data["setup"]["display_name"] == "Guest User"
     assert data["setup"]["members"][0]["conditions"] == ["asthma"]
@@ -188,7 +189,7 @@ async def test_invalid_bearer_token_returns_401() -> None:
 
 async def test_guest_to_google_migration_preserves_setup_and_checkins() -> None:
     """Verify POST /api/v1/account/migrate-guest copies setup and check-ins."""
-    guest_id = "guest-device-98765"
+    guest_id = "guest-device-9876543210abcd"
     guest_storage_key = f"guest_{guest_id}"
     transport = ASGITransport(app=app)
 
@@ -208,6 +209,7 @@ async def test_guest_to_google_migration_preserves_setup_and_checkins() -> None:
                 "wore_n95": True,
                 "symptoms": ["cough"],
             },
+            headers={"X-Guest-ID": guest_id},
         )
 
         with patch(

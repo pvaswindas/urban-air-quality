@@ -132,7 +132,7 @@ async def test_plan_uses_gemini_structured_output_when_available() -> None:
 
     assert response.status_code == 200
     data = response.json()
-    assert data["model_used"] == "test-primary-model"
+    assert data["model_used"] == "grounded-ai"
     assert data["is_ai_fallback"] is False
     assert data["conditions"]["location"]["name"] == "Delhi"
     assert data["routine_blocks"][0]["mask_required"] is True
@@ -186,7 +186,7 @@ async def test_plan_falls_back_to_secondary_gemini_model_on_primary_failure() ->
 
     assert response.status_code == 200
     data = response.json()
-    assert data["model_used"] == "test-fallback-model"
+    assert data["model_used"] == "grounded-ai"
     assert data["is_ai_fallback"] is False
     assert mock_client.aio.models.generate_content.await_count == 2
     first_call_model = mock_client.aio.models.generate_content.call_args_list[0].kwargs[
@@ -332,7 +332,9 @@ async def test_plan_injects_seven_day_memory_context_when_user_id_provided() -> 
         return_value=SimpleNamespace(text=draft.model_dump_json())
     )
 
-    user_id = "user_memory_plan_1234"
+    guest_id = "user_memory_plan_1234567890ab"
+    guest_headers = {"X-Guest-ID": guest_id}
+    user_id = f"guest_{guest_id}"
     with patch("app.services.planner.genai.Client", return_value=mock_client):
         transport = ASGITransport(app=app)
         async with AsyncClient(
@@ -348,10 +350,12 @@ async def test_plan_injects_seven_day_memory_context_when_user_id_provided() -> 
                     "wore_n95": True,
                     "symptoms": ["cough"],
                 },
+                headers=guest_headers,
             )
             plan_resp = await client.post(
                 "/api/v1/plan",
-                json={"city": "Delhi", "persona": "general", "user_id": user_id},
+                json={"city": "Delhi", "persona": "general"},
+                headers=guest_headers,
             )
 
     assert plan_resp.status_code == 200

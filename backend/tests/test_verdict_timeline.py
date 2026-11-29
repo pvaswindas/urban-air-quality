@@ -97,7 +97,7 @@ def _create_test_client() -> TestClient:
 def test_quick_verdict_severe_vs_good_and_child_asthma(monkeypatch) -> None:
     """Verify go_for_run Severe->skip, Good->go, and child asthma escalation."""
     client = _create_test_client()
-    guest_headers = {"X-Guest-ID": "verdict-test-guest"}
+    guest_headers = {"X-Guest-ID": "verdict-test-guest-0000001"}
 
     async def fake_build_conditions(**kwargs):
         city = (kwargs.get("city") or "").lower()
@@ -206,7 +206,7 @@ def test_quick_verdict_severe_vs_good_and_child_asthma(monkeypatch) -> None:
 def test_timeline_chronological_order_and_travel_alert(monkeypatch) -> None:
     """Verify chronological sorting of stops and >30 km travel alert logic."""
     client = _create_test_client()
-    guest_headers = {"X-Guest-ID": "timeline-test-guest"}
+    guest_headers = {"X-Guest-ID": "timeline-test-guest-000001"}
 
     # Create Office (09:30-18:30) first, then Home (20:00-07:00), and Gym (06:30-07:30).
     for place in [

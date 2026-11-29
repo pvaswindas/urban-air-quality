@@ -115,7 +115,7 @@ async def test_chat_gatekeeper_zero_gemini_calls_for_greetings_and_offtopic() ->
         return_value=SimpleNamespace(text=draft.model_dump_json())
     )
 
-    headers = {"X-Guest-ID": "guest-step18-gatekeeper"}
+    headers = {"X-Guest-ID": "guest-step18-gatekeeper-01"}
     transport = ASGITransport(app=app)
     with patch("app.services.assistant.genai.Client", return_value=mock_client):
         async with AsyncClient(
@@ -318,7 +318,7 @@ async def test_open_meteo_retry_stale_cache_and_sanitized_errors() -> None:
 
 async def test_expanded_relationships_and_single_default_saved_place() -> None:
     """Verify expanded relationships persist and at most one place is default."""
-    headers = {"X-Guest-ID": "guest-step18-rel-place"}
+    headers = {"X-Guest-ID": "guest-step18-rel-place-0001"}
     setup = UserSetup(
         display_name="Aarav",
         language="en",

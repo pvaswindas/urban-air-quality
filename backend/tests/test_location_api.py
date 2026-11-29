@@ -252,7 +252,7 @@ async def test_conditions_populates_sensor_distance_km_from_openaq() -> None:
 
 async def test_saved_places_crud_and_limits() -> None:
     """Verify Saved Places create, list, update, delete, 404, and max-10 limit."""
-    headers = {"X-Guest-ID": "guest-places-12345"}
+    headers = {"X-Guest-ID": "guest-places-1234567890123"}
     transport = ASGITransport(app=app)
 
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:

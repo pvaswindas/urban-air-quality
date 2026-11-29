@@ -14,7 +14,9 @@ from app.services.memory_store import (
     clear_memory_store_cache,
 )
 
-VALID_USER_ID = "user_device_12345678"
+VALID_GUEST_ID = "user_device_1234567890abcdef"
+VALID_USER_ID = f"guest_{VALID_GUEST_ID}"
+GUEST_HEADERS = {"X-Guest-ID": VALID_GUEST_ID}
 
 
 @pytest.fixture(autouse=True)
@@ -46,8 +48,12 @@ async def test_memory_profile_upsert_and_retrieval() -> None:
                 "has_air_purifier": True,
                 "language": "en",
             },
+            headers=GUEST_HEADERS,
         )
-        get_resp = await client.get(f"/api/v1/memory/{VALID_USER_ID}")
+        get_resp = await client.get(
+            f"/api/v1/memory/{VALID_USER_ID}",
+            headers=GUEST_HEADERS,
+        )
 
     assert put_resp.status_code == 200
     assert get_resp.status_code == 200
@@ -72,6 +78,7 @@ async def test_memory_checkin_upsert_same_day_and_summary() -> None:
                 "wore_n95": False,
                 "symptoms": ["cough"],
             },
+            headers=GUEST_HEADERS,
         )
         second_resp = await client.post(
             f"/api/v1/memory/{VALID_USER_ID}/checkin",
@@ -84,6 +91,7 @@ async def test_memory_checkin_upsert_same_day_and_summary() -> None:
                 "symptoms": ["cough", "eye_irritation"],
                 "notes": "Wore N95 on evening commute.",
             },
+            headers=GUEST_HEADERS,
         )
 
     assert first_resp.status_code == 200
@@ -143,8 +151,11 @@ async def test_memory_rejects_invalid_user_id_with_422() -> None:
     """Verify invalid user_id (too short or path-traversal chars) returns 422."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
-        short_resp = await client.get("/api/v1/memory/abc")
-        bad_chars_resp = await client.get("/api/v1/memory/user$invalid!id")
+        short_resp = await client.get("/api/v1/memory/abc", headers=GUEST_HEADERS)
+        bad_chars_resp = await client.get(
+            "/api/v1/memory/user$invalid!id",
+            headers=GUEST_HEADERS,
+        )
 
     assert short_resp.status_code == 422
     assert short_resp.json()["error"]["code"] == "validation_error"

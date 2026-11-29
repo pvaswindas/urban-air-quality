@@ -168,7 +168,7 @@ def test_compute_tomorrow_outlook_trends_and_12h_format() -> None:
 
 async def test_member_routines_persist_across_setup_put_and_get() -> None:
     """Verify per-member commute and weekday/weekend routines persist cleanly."""
-    headers = {"X-Guest-ID": "guest-step15-routines"}
+    headers = {"X-Guest-ID": "guest-step15-routines-0001"}
     transport = ASGITransport(app=app)
     payload = {
         "language": "en",
@@ -330,7 +330,7 @@ async def test_plan_endpoint_respects_day_type_and_returns_insights_and_tradeoff
         )
     )
 
-    headers = {"X-Guest-ID": "guest-step15-plan"}
+    headers = {"X-Guest-ID": "guest-step15-plan-00000001"}
     setup = UserSetup(
         members=[
             HouseholdMember(

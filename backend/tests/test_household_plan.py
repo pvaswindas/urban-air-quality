@@ -174,7 +174,7 @@ async def test_plan_loads_saved_setup_and_returns_member_alerts() -> None:
         return_value=SimpleNamespace(text=draft.model_dump_json())
     )
 
-    guest_headers = {"X-Guest-ID": "guest-household-1234"}
+    guest_headers = {"X-Guest-ID": "guest-household-1234567890"}
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         await client.put(
