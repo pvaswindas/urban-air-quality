@@ -220,7 +220,35 @@ def _build_place(payload: SavedPlaceCreate, forced_id: str | None = None) -> Sav
         lon=payload.lon,
         typical_start=payload.typical_start,
         typical_end=payload.typical_end,
+        is_default=payload.is_default,
     )
+
+
+def _normalize_saved_places(
+    places: list[SavedPlace],
+    preferred_default_id: str | None = None,
+) -> list[SavedPlace]:
+    """Ensure at most one SavedPlace has is_default=True, defaulting the first place."""
+    if not places:
+        return []
+
+    target_id: str | None = None
+    if preferred_default_id is not None and any(
+        p.id == preferred_default_id for p in places
+    ):
+        target_id = preferred_default_id
+    else:
+        for place in places:
+            if place.is_default:
+                target_id = place.id
+                break
+        if target_id is None:
+            target_id = places[0].id
+
+    return [
+        place.model_copy(update={"is_default": place.id == target_id})
+        for place in places
+    ]
 
 
 class _PlacesMixin:
@@ -250,9 +278,18 @@ class _PlacesMixin:
             raise TooManyPlacesError("You can save at most 10 places.")
         new_place = _build_place(payload)
         updated_places = [*setup.saved_places, new_place]
+        preferred_id = (
+            new_place.id
+            if new_place.is_default or len(setup.saved_places) == 0
+            else None
+        )
+        normalized = _normalize_saved_places(
+            updated_places,
+            preferred_default_id=preferred_id,
+        )
         saved = await self.save_setup(
             user_id,
-            setup.model_copy(update={"saved_places": updated_places}),
+            setup.model_copy(update={"saved_places": normalized}),
         )
         return list(saved.saved_places)
 
@@ -274,9 +311,14 @@ class _PlacesMixin:
                 updated_places.append(existing)
         if not found:
             raise PlaceNotFoundError(f"Saved place '{place_id}' was not found.")
+        preferred_id = place_id if payload.is_default else None
+        normalized = _normalize_saved_places(
+            updated_places,
+            preferred_default_id=preferred_id,
+        )
         saved = await self.save_setup(
             user_id,
-            setup.model_copy(update={"saved_places": updated_places}),
+            setup.model_copy(update={"saved_places": normalized}),
         )
         return list(saved.saved_places)
 
@@ -290,9 +332,10 @@ class _PlacesMixin:
         remaining = [p for p in setup.saved_places if p.id != place_id]
         if len(remaining) == len(setup.saved_places):
             raise PlaceNotFoundError(f"Saved place '{place_id}' was not found.")
+        normalized = _normalize_saved_places(remaining)
         saved = await self.save_setup(
             user_id,
-            setup.model_copy(update={"saved_places": remaining}),
+            setup.model_copy(update={"saved_places": normalized}),
         )
         return list(saved.saved_places)
 
@@ -377,7 +420,13 @@ class InMemoryStore(_PlacesMixin):
     async def save_setup(self, user_id: str, setup: UserSetup) -> UserSetup:
         """Save rich V1 UserSetup in memory with updated UTC timestamp."""
         validate_storage_key(user_id)
-        stored = setup.model_copy(update={"updated_at": datetime.now(UTC).isoformat()})
+        normalized_places = _normalize_saved_places(setup.saved_places)
+        stored = setup.model_copy(
+            update={
+                "saved_places": normalized_places,
+                "updated_at": datetime.now(UTC).isoformat(),
+            }
+        )
         self._setups[user_id] = stored
         return stored
 
@@ -576,7 +625,13 @@ class FirestoreMemoryStore(_PlacesMixin):
     async def save_setup(self, user_id: str, setup: UserSetup) -> UserSetup:
         """Upsert rich V1 UserSetup document in Firestore."""
         validate_storage_key(user_id)
-        stored = setup.model_copy(update={"updated_at": datetime.now(UTC).isoformat()})
+        normalized_places = _normalize_saved_places(setup.saved_places)
+        stored = setup.model_copy(
+            update={
+                "saved_places": normalized_places,
+                "updated_at": datetime.now(UTC).isoformat(),
+            }
+        )
         user_ref = self._client.collection("users").document(user_id)
         await user_ref.set(
             {
