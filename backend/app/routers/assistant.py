@@ -64,7 +64,10 @@ async def post_assistant_chat(
         and user_setup is not None
         and user_setup.saved_places
     ):
-        home_place = user_setup.saved_places[0]
+        home_place = next(
+            (p for p in user_setup.saved_places if p.is_default),
+            user_setup.saved_places[0],
+        )
         lat = home_place.lat
         lon = home_place.lon
 
