@@ -10,7 +10,11 @@ from fastapi import Depends, Header, HTTPException, status
 from google.oauth2 import id_token
 
 from app.core.config import Settings, get_settings
-from app.services.memory_store import InvalidUserIdError, validate_user_id
+from app.services.memory_store import (
+    InvalidUserIdError,
+    validate_guest_id,
+    validate_storage_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -108,19 +112,33 @@ async def get_current_actor(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Authentication token missing subject identifier.",
             )
+        clean_uid = uid.strip()
+        if clean_uid.startswith("guest_"):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid authentication subject identifier.",
+            )
+        try:
+            clean_uid = validate_storage_key(clean_uid)
+        except InvalidUserIdError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid authentication subject identifier.",
+            ) from exc
 
         raw_email = claims.get("email")
+        email_verified = claims.get("email_verified") is True
         raw_name = claims.get("name")
         return Actor(
-            user_id=uid.strip(),
+            user_id=clean_uid,
             is_authenticated=True,
-            email=raw_email if isinstance(raw_email, str) else None,
+            email=raw_email if email_verified and isinstance(raw_email, str) else None,
             name=raw_name if isinstance(raw_name, str) else None,
         )
 
     if x_guest_id is not None and x_guest_id.strip():
         try:
-            valid_guest = validate_user_id(x_guest_id.strip())
+            valid_guest = validate_guest_id(x_guest_id.strip())
         except InvalidUserIdError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
