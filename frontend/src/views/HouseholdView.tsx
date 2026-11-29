@@ -9,7 +9,10 @@ import {
 import { ExposureMemoryCard } from '../components/ExposureMemoryCard';
 import { fetchAccountMe, saveAccountSetup } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { LANGUAGE_LABELS } from '../lib/profile';
+import {
+  formatRelationshipLabel,
+  RELATIONSHIP_OPTIONS,
+} from '../lib/profile';
 import { format12HourTime } from '../lib/time';
 import type {
   AccountResponse,
@@ -49,7 +52,6 @@ interface HouseholdViewProps {
   isSoloMode: boolean;
   onSavedSetup: (account: AccountResponse) => void;
   onCheckInSuccess: (updated: MemoryResponse) => void;
-  onChangeLanguage: (language: LanguageType) => void;
   onOpenProfileDrawer: () => void;
 }
 
@@ -116,8 +118,6 @@ const PET_OPTIONS: readonly {
   { value: 'other', label: 'Other pets' },
 ];
 
-const LANGUAGES: readonly LanguageType[] = ['en', 'hi', 'hinglish'];
-
 function createEmptySetup(
   displayName: string,
   language: LanguageType,
@@ -157,7 +157,12 @@ function inferLivingSetupOnMemberAdd(
   if (rel === 'child' || ageGroup === 'child' || ageGroup === 'infant') {
     return 'with_kids';
   }
-  if (rel === 'parent' || rel === 'elderly' || ageGroup === 'senior') {
+  if (
+    rel === 'parent' ||
+    rel === 'grandparent' ||
+    rel === 'elderly' ||
+    ageGroup === 'senior'
+  ) {
     return 'with_elderly';
   }
   if (rel === 'roommate') {
@@ -183,7 +188,6 @@ export function HouseholdView({
   isSoloMode,
   onSavedSetup,
   onCheckInSuccess,
-  onChangeLanguage,
   onOpenProfileDrawer,
 }: HouseholdViewProps): JSX.Element {
   const {
@@ -701,7 +705,8 @@ export function HouseholdView({
                               <p className="text-sm font-semibold text-white">
                                 {member.name}{' '}
                                 <span className="text-xs font-normal text-slate-400">
-                                  ({member.relationship} · {member.age_group})
+                                  ({formatRelationshipLabel(member.relationship)}{' '}
+                                  · {member.age_group})
                                 </span>
                               </p>
                               <p className="text-xs text-teal-300">
@@ -973,12 +978,11 @@ export function HouseholdView({
                         className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
                       >
                         <option value="self">Self</option>
-                        <option value="partner">Partner</option>
-                        <option value="child">Child</option>
-                        <option value="parent">Parent</option>
-                        <option value="elderly">Senior</option>
-                        <option value="roommate">Roommate</option>
-                        <option value="other">Other</option>
+                        {RELATIONSHIP_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
                       </select>
                     </div>
                     <div>
@@ -1538,30 +1542,6 @@ export function HouseholdView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="group"
-              aria-label="Language preference"
-              className="inline-flex rounded-xl border border-white/[0.08] bg-white/[0.04] p-0.5"
-            >
-              {LANGUAGES.map((lang) => {
-                const active = profile.language === lang;
-                return (
-                  <button
-                    key={lang}
-                    type="button"
-                    onClick={() => onChangeLanguage(lang)}
-                    className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                      active
-                        ? 'bg-teal-400 text-slate-950'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    {LANGUAGE_LABELS[lang]}
-                  </button>
-                );
-              })}
-            </div>
-
             <button
               type="button"
               onClick={onOpenProfileDrawer}

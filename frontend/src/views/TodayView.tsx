@@ -6,7 +6,11 @@ import {
   Info,
   Shield,
 } from 'lucide-react';
-import { buildPlainMetrics, type MetricLevelTone } from '../lib/plainMetrics';
+import {
+  buildPlainMetrics,
+  formatPollutantLabel,
+  type MetricLevelTone,
+} from '../lib/plainMetrics';
 import { format12HourRange } from '../lib/time';
 import type {
   ConditionsResponse,
@@ -195,8 +199,8 @@ export function TodayView({
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-300">
                   Dominant:{' '}
-                  <span className="font-mono uppercase text-white">
-                    {conditions.naqi.dominant_pollutant}
+                  <span className="font-mono text-white">
+                    {formatPollutantLabel(conditions.naqi.dominant_pollutant)}
                   </span>
                 </p>
               </div>
@@ -458,7 +462,7 @@ export function TodayView({
         <div>
           <p className="text-sm font-semibold text-white">View full Day Plan</p>
           <p className="mt-0.5 text-xs text-slate-400">
-            24-hour PM2.5 outlook, time-slotted checklist, indoor defense, and myth-busters
+            24-hour PM2.5 outlook, time-slotted checklist, and indoor defense
           </p>
         </div>
         <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-teal-300" />

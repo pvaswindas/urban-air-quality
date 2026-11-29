@@ -33,7 +33,6 @@ import {
 import type {
   AccountResponse,
   ConditionsResponse,
-  LanguageType,
   LocationCandidate,
   MemoryResponse,
   PlanDayType,
@@ -283,7 +282,11 @@ export function App(): JSX.Element {
           setSavedAssistantPlans(plans);
 
           const fallbackPlace =
-            places[0] ?? me.setup?.saved_places[0] ?? null;
+            places.find((p) => p.is_default) ??
+            places[0] ??
+            me.setup?.saved_places.find((p) => p.is_default) ??
+            me.setup?.saved_places[0] ??
+            null;
           if (me.setup !== null && fallbackPlace !== null) {
             setShowOnboarding(false);
             setActiveTarget((prev) =>
@@ -300,7 +303,7 @@ export function App(): JSX.Element {
                 homeLat: fallbackPlace.lat,
                 homeLon: fallbackPlace.lon,
                 onboardingCompleted: true,
-                language: me.setup?.language ?? prev.language,
+                language: 'en',
               };
               saveProfile(hydrated);
               return hydrated;
@@ -437,8 +440,10 @@ export function App(): JSX.Element {
   };
 
   const handleReturnFromExplore = (): void => {
-    if (savedPlaces.length > 0) {
-      setActiveTarget({ kind: 'saved_place', place: savedPlaces[0] });
+    const defaultPlace =
+      savedPlaces.find((p) => p.is_default) ?? savedPlaces[0];
+    if (defaultPlace !== undefined) {
+      setActiveTarget({ kind: 'saved_place', place: defaultPlace });
     } else if ('geolocation' in navigator) {
       handleUseGeolocation();
     } else if (profile.homeCity.trim() !== '') {
@@ -450,12 +455,6 @@ export function App(): JSX.Element {
         label: profile.homeCity,
       });
     }
-  };
-
-  const handleLanguageChange = (language: LanguageType): void => {
-    const updated = { ...profile, language };
-    setProfile(updated);
-    saveProfile(updated);
   };
 
   const handleSaveProfile = (updated: UserProfile): void => {
@@ -617,7 +616,8 @@ export function App(): JSX.Element {
           },
         }
       : null;
-  const homePlace = savedPlaces[0] ?? null;
+  const homePlace =
+    savedPlaces.find((p) => p.is_default) ?? savedPlaces[0] ?? null;
 
   const livingSetup = accountSetup?.lifestyle.living_setup ?? 'alone';
   const members = accountSetup?.members ?? [];
@@ -655,7 +655,6 @@ export function App(): JSX.Element {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
-          profile={profile}
           savedPlaces={savedPlaces}
           activeTarget={activeTarget}
           isLoading={isLoading}
@@ -664,7 +663,6 @@ export function App(): JSX.Element {
           onSelectSavedPlace={handleSelectSavedPlace}
           onUseGeolocation={handleUseGeolocation}
           onOpenPlacesView={() => handleSelectView('places')}
-          onChangeLanguage={handleLanguageChange}
           onOpenProfile={() => setIsDrawerOpen(true)}
         />
 
@@ -766,7 +764,6 @@ export function App(): JSX.Element {
                       isSoloMode={isSoloMode}
                       onSavedSetup={handleSetupSaved}
                       onCheckInSuccess={handleCheckInSuccess}
-                      onChangeLanguage={handleLanguageChange}
                       onOpenProfileDrawer={() => setIsDrawerOpen(true)}
                     />
                   )}
