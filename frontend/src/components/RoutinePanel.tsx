@@ -5,6 +5,7 @@ interface RoutinePanelProps {
   plan: PlanResponse;
   displayName: string;
   selectedMemberFilter?: string | null;
+  hasCustomRoutines?: boolean;
 }
 
 const RISK_STYLES: Record<RiskLevelType, string> = {
@@ -53,6 +54,7 @@ export function RoutinePanel({
   plan,
   displayName,
   selectedMemberFilter = null,
+  hasCustomRoutines = false,
 }: RoutinePanelProps): JSX.Element {
   const [completedSlots, setCompletedSlots] = useState<Record<string, boolean>>(
     {},
@@ -93,7 +95,9 @@ export function RoutinePanel({
   const greeting =
     displayName.trim() !== ''
       ? `Safe routine for ${displayName.trim()}`
-      : 'Your safe daily routine';
+      : hasCustomRoutines
+        ? 'Your schedule guidance'
+        : 'Your safe daily routine';
 
   return (
     <div className="space-y-6">
@@ -196,7 +200,7 @@ export function RoutinePanel({
                   block.trade_off !== '' && (
                     <p className="mt-2 rounded-lg border border-amber-400/20 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-100">
                       <strong className="font-semibold text-amber-200">
-                        Practical trade-off:
+                        How to manage &amp; cleaner option:
                       </strong>{' '}
                       {block.trade_off}
                     </p>
