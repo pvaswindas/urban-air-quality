@@ -9,7 +9,7 @@ from cachetools import LRUCache, TTLCache
 
 from app.schemas.conditions import LocationInfo, WeatherSnapshot
 from app.services.http_retry import get_json_with_retry
-from app.services.location import rank_geocode_results
+from app.services.location import haversine_km, rank_geocode_results
 from app.services.rules import COLD_ALERT_MODERATE_C
 
 logger = logging.getLogger(__name__)
@@ -151,6 +151,33 @@ def clear_weather_cache() -> None:
     """Clear the primary and stale in-memory weather caches."""
     _weather_cache.clear()
     _stale_cache.clear()
+
+
+def find_nearest_builtin_city(
+    lat: float,
+    lon: float,
+    max_distance_km: float = 25.0,
+) -> LocationInfo | None:
+    """Return a built-in Indian city LocationInfo when coordinates fall nearby.
+
+    Args:
+        lat: Latitude in decimal degrees.
+        lon: Longitude in decimal degrees.
+        max_distance_km: Maximum Haversine radius in kilometers.
+
+    Returns:
+        Matched LocationInfo with exact requested lat/lon, or None if outside radius.
+    """
+    best_city: LocationInfo | None = None
+    best_dist = max_distance_km + 1.0
+    for candidate in _BUILTIN_CITIES.values():
+        dist = haversine_km(lat, lon, candidate.lat, candidate.lon)
+        if dist <= max_distance_km and dist < best_dist:
+            best_dist = dist
+            best_city = candidate
+    if best_city is None:
+        return None
+    return best_city.model_copy(update={"lat": lat, "lon": lon})
 
 
 async def resolve_city(city: str) -> LocationInfo:

@@ -14,7 +14,11 @@ from app.services.rules import (
     compute_tomorrow_outlook,
     evaluate_safety_flags,
 )
-from app.services.weather_client import fetch_weather, resolve_city
+from app.services.weather_client import (
+    fetch_weather,
+    find_nearest_builtin_city,
+    resolve_city,
+)
 
 
 class InvalidLocationError(ValueError):
@@ -52,7 +56,7 @@ async def build_conditions(
             raise InvalidLocationError(
                 "Coordinates out of range: lat must be [-90, 90] and lon [-180, 180]."
             )
-        location = LocationInfo(
+        location = find_nearest_builtin_city(lat, lon) or LocationInfo(
             name=f"{lat:.2f}, {lon:.2f}",
             lat=lat,
             lon=lon,
