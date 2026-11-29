@@ -193,10 +193,10 @@ def evaluate_quick_verdict(
     )
 
     pm25_note = (
-        f"PM2.5 is {round(pm25)} µg/m³" if pm25 is not None else "PM2.5 is elevated"
+        f"PM2.5 at {round(pm25)} µg/m³" if pm25 is not None else "elevated PM2.5"
     )
     metrics_phrase = (
-        f"NAQI is {naqi} ({category}) with {pm25_note} at {round(temp_c)}°C."
+        f"NAQI is {naqi} ({category}) with {pm25_note} and {round(temp_c)}°C."
     )
 
     verdict: VerdictLevelType

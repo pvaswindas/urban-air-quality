@@ -203,7 +203,10 @@ async def build_place_timeline(
     ordered_stops = [item[2] for item in stops_with_sort]
 
     travel_alert: TravelAlert | None = None
-    home_place = next((p for p in saved_places if p.category == "home"), None)
+    home_place = next(
+        (p for p in saved_places if p.category == "home"),
+        next((p for p in saved_places if p.is_default), None),
+    )
     if home_place is not None and current_lat is not None and current_lon is not None:
         distance_km = haversine_km(
             current_lat,
