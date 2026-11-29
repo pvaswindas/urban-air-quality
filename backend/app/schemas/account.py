@@ -12,8 +12,15 @@ RelationshipType = Literal[
     "partner",
     "child",
     "parent",
+    "grandparent",
+    "brother",
+    "sister",
+    "relative",
     "elderly",
     "roommate",
+    "friend",
+    "colleague",
+    "caregiver",
     "other",
 ]
 
@@ -251,6 +258,7 @@ class SavedPlace(BaseModel):
         lon: Longitude in decimal degrees (-180 to 180).
         typical_start: Optional typical arrival time (HH:MM).
         typical_end: Optional typical departure time (HH:MM).
+        is_default: True when this place is the user's primary default location.
     """
 
     id: str
@@ -262,6 +270,7 @@ class SavedPlace(BaseModel):
     lon: float = Field(ge=-180.0, le=180.0)
     typical_start: str | None = None
     typical_end: str | None = None
+    is_default: bool = False
 
 
 class SavedPlaceCreate(BaseModel):
@@ -277,6 +286,7 @@ class SavedPlaceCreate(BaseModel):
         lon: Longitude in decimal degrees (-180 to 180).
         typical_start: Optional typical arrival time (HH:MM).
         typical_end: Optional typical departure time (HH:MM).
+        is_default: True to mark this place as the primary default location.
     """
 
     id: str | None = None
@@ -288,6 +298,7 @@ class SavedPlaceCreate(BaseModel):
     lon: float = Field(ge=-180.0, le=180.0)
     typical_start: str | None = None
     typical_end: str | None = None
+    is_default: bool = False
 
 
 class UserSetup(BaseModel):

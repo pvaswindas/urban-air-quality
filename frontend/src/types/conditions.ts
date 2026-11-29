@@ -276,8 +276,15 @@ export type RelationshipType =
   | 'partner'
   | 'child'
   | 'parent'
+  | 'grandparent'
+  | 'brother'
+  | 'sister'
+  | 'relative'
   | 'elderly'
   | 'roommate'
+  | 'friend'
+  | 'colleague'
+  | 'caregiver'
   | 'other';
 
 export type AgeGroupType = 'infant' | 'child' | 'teen' | 'adult' | 'senior';
@@ -466,6 +473,7 @@ export interface SavedPlace {
   lon: number;
   typical_start: string | null;
   typical_end: string | null;
+  is_default: boolean;
 }
 
 /** Create or update payload for Saved Places CRUD. */
@@ -479,6 +487,7 @@ export interface SavedPlaceInput {
   lon: number;
   typical_start?: string | null;
   typical_end?: string | null;
+  is_default?: boolean;
 }
 
 export type VerdictActivityType =
