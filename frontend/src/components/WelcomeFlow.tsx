@@ -74,7 +74,8 @@ const AUDIENCE_OPTIONS: readonly {
   {
     id: 'partner',
     label: 'With partner',
-    description: 'Shared routines and indoor air tips for two',
+    description:
+      'Husband, wife, girlfriend, or boyfriend — shared routines and indoor air tips for two',
     livingSetup: 'family',
   },
   {
