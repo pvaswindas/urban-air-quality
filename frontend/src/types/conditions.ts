@@ -44,6 +44,7 @@ export interface WeatherSnapshot {
   feels_like_c: number;
   humidity_pct: number;
   wind_kph: number;
+  wind_direction_deg?: number | null;
   is_cold_wave: boolean;
   weather_code: number | null;
 }
@@ -53,6 +54,7 @@ export interface HourlyPm25Point {
   time: string;
   pm2_5: number;
   temp_c: number | null;
+  wind_kph?: number | null;
 }
 
 /** Two-hour outdoor activity window summary. */
@@ -77,6 +79,9 @@ export interface TomorrowOutlook {
 export interface HourlyWindow {
   best_outdoor_window: TimeWindow | null;
   worst_smog_window: TimeWindow | null;
+  morning_window?: TimeWindow | null;
+  afternoon_evening_window?: TimeWindow | null;
+  ventilation_window_slot?: TimeWindow | null;
   hourly_pm25_24h: HourlyPm25Point[];
 }
 
