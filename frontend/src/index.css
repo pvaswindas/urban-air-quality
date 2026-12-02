@@ -27,6 +27,25 @@
   --scrim-bg: rgba(2, 6, 23, 0.72);
   --shimmer-base: rgba(255, 255, 255, 0.03);
   --shimmer-highlight: rgba(255, 255, 255, 0.09);
+
+  --status-good-bg: rgba(16, 185, 129, 0.16);
+  --status-good-border: rgba(52, 211, 153, 0.4);
+  --status-good-text: #6ee7b7;
+  --status-satisfactory-bg: rgba(132, 204, 22, 0.16);
+  --status-satisfactory-border: rgba(163, 230, 53, 0.4);
+  --status-satisfactory-text: #bef264;
+  --status-moderate-bg: rgba(245, 158, 11, 0.16);
+  --status-moderate-border: rgba(251, 191, 36, 0.4);
+  --status-moderate-text: #fcd34d;
+  --status-poor-bg: rgba(249, 115, 22, 0.16);
+  --status-poor-border: rgba(251, 146, 60, 0.42);
+  --status-poor-text: #fdba74;
+  --status-verypoor-bg: rgba(244, 63, 94, 0.18);
+  --status-verypoor-border: rgba(251, 113, 133, 0.45);
+  --status-verypoor-text: #fda4af;
+  --status-severe-bg: rgba(220, 38, 38, 0.22);
+  --status-severe-border: rgba(248, 113, 113, 0.55);
+  --status-severe-text: #fecaca;
 }
 
 [data-theme='black'] {
@@ -53,6 +72,25 @@
   --scrim-bg: rgba(0, 0, 0, 0.8);
   --shimmer-base: rgba(255, 255, 255, 0.03);
   --shimmer-highlight: rgba(255, 255, 255, 0.09);
+
+  --status-good-bg: rgba(16, 185, 129, 0.16);
+  --status-good-border: rgba(52, 211, 153, 0.4);
+  --status-good-text: #6ee7b7;
+  --status-satisfactory-bg: rgba(132, 204, 22, 0.16);
+  --status-satisfactory-border: rgba(163, 230, 53, 0.4);
+  --status-satisfactory-text: #bef264;
+  --status-moderate-bg: rgba(245, 158, 11, 0.16);
+  --status-moderate-border: rgba(251, 191, 36, 0.4);
+  --status-moderate-text: #fcd34d;
+  --status-poor-bg: rgba(249, 115, 22, 0.16);
+  --status-poor-border: rgba(251, 146, 60, 0.42);
+  --status-poor-text: #fdba74;
+  --status-verypoor-bg: rgba(244, 63, 94, 0.18);
+  --status-verypoor-border: rgba(251, 113, 133, 0.45);
+  --status-verypoor-text: #fda4af;
+  --status-severe-bg: rgba(220, 38, 38, 0.22);
+  --status-severe-border: rgba(248, 113, 113, 0.55);
+  --status-severe-text: #fecaca;
 }
 
 [data-theme='light'] {
@@ -79,6 +117,25 @@
   --scrim-bg: rgba(15, 23, 42, 0.45);
   --shimmer-base: rgba(15, 23, 42, 0.04);
   --shimmer-highlight: rgba(15, 23, 42, 0.09);
+
+  --status-good-bg: rgba(16, 185, 129, 0.12);
+  --status-good-border: rgba(5, 150, 105, 0.35);
+  --status-good-text: #047857;
+  --status-satisfactory-bg: rgba(101, 163, 13, 0.12);
+  --status-satisfactory-border: rgba(77, 124, 15, 0.35);
+  --status-satisfactory-text: #3f6212;
+  --status-moderate-bg: rgba(217, 119, 6, 0.12);
+  --status-moderate-border: rgba(180, 83, 9, 0.35);
+  --status-moderate-text: #92400e;
+  --status-poor-bg: rgba(234, 88, 12, 0.12);
+  --status-poor-border: rgba(194, 65, 12, 0.35);
+  --status-poor-text: #9a3412;
+  --status-verypoor-bg: rgba(225, 29, 72, 0.12);
+  --status-verypoor-border: rgba(190, 18, 60, 0.35);
+  --status-verypoor-text: #9f1239;
+  --status-severe-bg: rgba(185, 28, 28, 0.14);
+  --status-severe-border: rgba(153, 27, 27, 0.4);
+  --status-severe-text: #991b1b;
 }
 
 @layer base {
@@ -149,6 +206,42 @@
 
   .surface-card:hover {
     border-color: var(--border-line-hover);
+  }
+
+  .status-badge-good {
+    background-color: var(--status-good-bg);
+    border-color: var(--status-good-border);
+    color: var(--status-good-text);
+  }
+
+  .status-badge-satisfactory {
+    background-color: var(--status-satisfactory-bg);
+    border-color: var(--status-satisfactory-border);
+    color: var(--status-satisfactory-text);
+  }
+
+  .status-badge-moderate {
+    background-color: var(--status-moderate-bg);
+    border-color: var(--status-moderate-border);
+    color: var(--status-moderate-text);
+  }
+
+  .status-badge-poor {
+    background-color: var(--status-poor-bg);
+    border-color: var(--status-poor-border);
+    color: var(--status-poor-text);
+  }
+
+  .status-badge-verypoor {
+    background-color: var(--status-verypoor-bg);
+    border-color: var(--status-verypoor-border);
+    color: var(--status-verypoor-text);
+  }
+
+  .status-badge-severe {
+    background-color: var(--status-severe-bg);
+    border-color: var(--status-severe-border);
+    color: var(--status-severe-text);
   }
 }
 
