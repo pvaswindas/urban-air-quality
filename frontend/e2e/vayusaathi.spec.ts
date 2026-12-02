@@ -2661,7 +2661,98 @@ test.describe('VayuSaathi live E2E journeys', () => {
     expect(download.suggestedFilename()).toBe('vayusaathi-profile-export.json');
 
     await navigateToView(page, isMobile, 'Today');
-    await expect(page.getByText(/°F/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/°F/).first()).toBeVisible({
+      timeout: 15_000,
+    });
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+    assertNoErrors(monitors);
+  });
+
+  test('32. Phase 4 Air Quality Map Preview Card, Full-Screen Map Overlay, Escape close, and Assistant handoff', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    const mapStationsPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/map/stations') &&
+        res.request().method() === 'GET',
+    );
+
+    await page.goto('/');
+    await completeOnboardingViaGuest(page, 'Pune');
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+    expect((await mapStationsPromise).status()).toBe(200);
+
+    // 1. Verify Map Preview Card below Winter & Dispersion Bento Grid
+    const mapSection = page.locator(
+      'section[aria-labelledby="air-quality-map-heading"]',
+    );
+    await expect(mapSection).toBeVisible();
+    if (isMobile) {
+      await expect(
+        mapSection.getByText('AIR QUALITY MAP', { exact: true }),
+      ).toBeVisible();
+      await mapSection.getByTestId('mobile-expand-map-btn').click();
+    } else {
+      await expect(
+        mapSection.getByText('NEARBY GROUND SENSORS', { exact: true }),
+      ).toBeVisible();
+      await expect(
+        mapSection.getByText(
+          /Hourly ground sensor readings · Fallback to modelled regional data/,
+        ),
+      ).toBeVisible();
+      await mapSection.getByTestId('open-full-map-btn').click();
+    }
+
+    // 2. Full-Screen Map Overlay opens cleanly and hides AI FAB
+    const mapOverlay = page.getByTestId('full-map-overlay');
+    await expect(mapOverlay).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('assistant-fab')).toBeHidden();
+
+    // 3. Escape closes the overlay and restores AI FAB
+    await page.keyboard.press('Escape');
+    await expect(mapOverlay).toHaveCount(0);
+    await expect(page.getByTestId('assistant-fab')).toBeVisible();
+
+    // 4. Re-open map overlay and hand off "Ask Assistant About This Area"
+    await (isMobile
+      ? mapSection.getByTestId('mobile-expand-map-btn')
+      : mapSection.getByTestId('open-full-map-btn')
+    ).click();
+    await expect(mapOverlay).toBeVisible({ timeout: 10_000 });
+
+    const assistantChatPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/assistant/chat') &&
+        res.request().method() === 'POST',
+    );
+    await mapOverlay
+      .getByTestId(
+        isMobile ? 'mobile-map-ask-assistant-btn' : 'map-ask-assistant-btn',
+      )
+      .click();
+
+    await expect(mapOverlay).toHaveCount(0);
+    const assistantDialog = page.getByRole('dialog', {
+      name: 'Ask VayuSaathi',
+    });
+    await expect(assistantDialog).toBeVisible({ timeout: 10_000 });
+    expect((await assistantChatPromise).status()).toBe(200);
+    await expect(
+      assistantDialog.getByText(/where CPCB NAQI is \d+/i),
+    ).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(assistantDialog).toHaveCount(0);
 
     const overflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
