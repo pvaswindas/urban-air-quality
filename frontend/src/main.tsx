@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './lib/auth';
+import { PreferencesProvider } from './lib/preferences';
 import { ThemeProvider } from './lib/theme';
 import './index.css';
 
@@ -15,9 +16,11 @@ createRoot(rootElement).render(
   <StrictMode>
     <ErrorBoundary>
       <ThemeProvider>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
+        <PreferencesProvider>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </PreferencesProvider>
       </ThemeProvider>
     </ErrorBoundary>
   </StrictMode>,
