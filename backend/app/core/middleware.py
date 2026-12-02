@@ -17,7 +17,9 @@ logger = logging.getLogger("vayusaathi.access")
 
 _CSP_POLICY = (
     "default-src 'self'; "
-    "script-src 'self' https://apis.google.com https://*.firebaseapp.com; "
+    # Hash allows only the blocking zero-flash theme bootstrap script in index.html.
+    "script-src 'self' 'sha256-/bV3fGIACz3SfYTedwzgnCuVM1eUWRRtiDTjx6tFRDc=' "
+    "https://apis.google.com https://*.firebaseapp.com; "
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
     "font-src 'self' https://fonts.gstatic.com data:; "
     "img-src 'self' https://lh3.googleusercontent.com https://www.google.com data:; "
