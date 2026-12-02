@@ -1,40 +1,39 @@
 import { useState } from 'react';
 import {
   ArrowRight,
-  CheckCircle2,
+  Check,
   ChevronDown,
   ChevronUp,
-  Droplets,
-  Glasses,
+  Clock,
   Info,
-  Shield,
-  ShieldCheck,
-  Shirt,
-  Umbrella,
+  MessageSquare,
+  Sparkles,
+  ThermometerSnowflake,
+  Wind,
 } from 'lucide-react';
 import {
-  buildCarryChecklist,
   buildPlainMetrics,
-  type CarryIconKey,
   formatPollutantLabel,
   type MetricLevelTone,
 } from '../lib/plainMetrics';
 import { format12HourRange } from '../lib/time';
+import {
+  buildHouseholdContextPill,
+  buildNextUpBriefing,
+  buildPersonalCall,
+  buildWakingHoursSummary,
+  getCpcbBandMeta,
+  getDispersionMeta,
+} from '../lib/todayBriefing';
 import type {
   ConditionsResponse,
   PlanResponse,
-  SavedPlace,
   TimelineResponse,
   UserSetup,
 } from '../types/conditions';
 import type { LocationTarget, UserProfile } from '../types/profile';
-import { AtmosphereCanvas } from '../components/AtmosphereCanvas';
 import { QuickVerdictCard } from '../components/QuickVerdictCard';
-import {
-  ColdCoBanner,
-  HouseholdShield,
-  VerdictCard,
-} from '../components/SafetyCards';
+import { ColdCoBanner, HouseholdShield } from '../components/SafetyCards';
 
 interface TodayViewProps {
   activeTarget: LocationTarget;
@@ -43,65 +42,44 @@ interface TodayViewProps {
   conditions: ConditionsResponse;
   plan: PlanResponse;
   timeline: TimelineResponse | null;
-  homePlace?: SavedPlace | null;
   headingText: string;
   isSoloMode: boolean;
   selectedMemberFilter: string | null;
   onSelectMemberFilter: (memberName: string | null) => void;
-  onReturnFromExplore?: () => void;
   onOpenDayPlan: () => void;
-  onOpenAssistant?: (initialPrompt?: string) => void;
+  onOpenHousehold: () => void;
+  onOpenAssistant: (initialPrompt?: string) => void;
   getAuthHeaders: () => Promise<Record<string, string>>;
 }
 
-function CarryIcon({ icon }: { icon: CarryIconKey }): JSX.Element {
-  const cls = 'h-3.5 w-3.5 shrink-0 text-teal-300';
-  switch (icon) {
-    case 'mask':
-      return <ShieldCheck aria-hidden="true" className={cls} />;
-    case 'glasses':
-      return <Glasses aria-hidden="true" className={cls} />;
-    case 'umbrella':
-      return <Umbrella aria-hidden="true" className={cls} />;
-    case 'jacket':
-    case 'shirt':
-      return <Shirt aria-hidden="true" className={cls} />;
-    case 'bottle':
-      return <Droplets aria-hidden="true" className={cls} />;
-    case 'check':
-      return <CheckCircle2 aria-hidden="true" className={cls} />;
-  }
-}
+const CPCB_SPECTRUM_SEGMENTS: ReadonlyArray<{
+  label: string;
+  widthPct: number;
+  color: string;
+}> = [
+  { label: 'Good (0-50)', widthPct: 10, color: '#10b981' },
+  { label: 'Satisfactory (51-100)', widthPct: 10, color: '#84cc16' },
+  { label: 'Moderate (101-200)', widthPct: 20, color: '#f59e0b' },
+  { label: 'Poor (201-300)', widthPct: 20, color: '#f97316' },
+  { label: 'Very Poor (301-400)', widthPct: 20, color: '#f43f5e' },
+  { label: 'Severe (401-500)', widthPct: 20, color: '#dc2626' },
+];
 
-function getNaqiBadgeClass(category: string): string {
-  switch (category) {
-    case 'Good':
-      return 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200';
-    case 'Satisfactory':
-      return 'border-lime-400/40 bg-lime-500/20 text-lime-200';
-    case 'Moderately Polluted':
-      return 'border-amber-400/40 bg-amber-500/20 text-amber-200';
-    case 'Poor':
-      return 'border-orange-400/40 bg-orange-500/20 text-orange-200';
-    case 'Very Poor':
-      return 'border-rose-400/40 bg-rose-500/20 text-rose-200';
-    default:
-      return 'border-red-500/60 bg-red-600/25 text-red-100';
-  }
-}
+const CPCB_PM25_SAFE_LIMIT = 60;
+const CPCB_PM25_BAR_MAX = 180;
 
 function getMetricToneBadgeClass(tone: MetricLevelTone): string {
   switch (tone) {
     case 'good':
-      return 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200';
+      return 'status-badge-good';
     case 'moderate':
-      return 'border-amber-400/35 bg-amber-500/15 text-amber-200';
+      return 'status-badge-moderate';
     case 'high':
-      return 'border-orange-400/40 bg-orange-500/15 text-orange-200';
+      return 'status-badge-poor';
     case 'severe':
-      return 'border-rose-400/40 bg-rose-500/20 text-rose-200';
+      return 'status-badge-verypoor';
     default:
-      return 'border-white/15 bg-white/5 text-slate-300';
+      return 'border-line bg-elevated text-ink-muted';
   }
 }
 
@@ -109,33 +87,85 @@ function getSensorProvenanceLabel(conditions: ConditionsResponse): string {
   if (!conditions.is_fallback) {
     const dist = conditions.location.sensor_distance_km;
     return dist !== null
-      ? `Live local sensor · ${dist} km away`
+      ? `Live local sensor · ${dist} km`
       : 'Live local sensor';
   }
   return 'Regional forecast';
 }
 
-function getSoloProtectionLabel(
-  maskTier: ConditionsResponse['safety']['mask_tier'],
-): string {
-  switch (maskTier) {
-    case 'none':
-      return 'No mask needed';
-    case 'optional_sensitive':
-      return 'N95 optional if sensitive';
-    case 'n95_recommended':
-      return 'N95 recommended outdoors';
-    case 'n95_mandatory':
-      return 'N95 mandatory outdoors';
+function formatVentilationSlot(conditions: ConditionsResponse): {
+  windowText: string;
+  actionNote: string;
+} {
+  const ventSlot = conditions.hourly_window.ventilation_window_slot ?? null;
+  const rawWindow = conditions.safety.ventilation_window;
+  let windowText = 'Brief midday slot';
+
+  if (ventSlot !== null) {
+    windowText = format12HourRange(ventSlot.start_time, ventSlot.end_time);
+  } else if (rawWindow.includes(' to ')) {
+    const [start, end] = rawWindow.split(' to ');
+    windowText = format12HourRange(start, end);
   }
+
+  const actionNote =
+    conditions.naqi.index <= 200
+      ? 'Open windows 20 mins max'
+      : 'Keep windows shut; filter indoors';
+
+  return { windowText, actionNote };
+}
+
+function getComfortTakeaway(feelsLikeC: number, humidityPct: number): string {
+  if (feelsLikeC <= 13.8) {
+    return 'Chilly air can tighten airways — cover chest and nose outdoors';
+  }
+  if (feelsLikeC <= 18) {
+    return 'Cool air feels brisk — wear a light extra layer early or late';
+  }
+  if (humidityPct > 80) {
+    return 'High moisture traps haze closer to street level';
+  }
+  if (humidityPct < 35) {
+    return 'Dry air can parch nose and throat — keep water handy';
+  }
+  return 'Comfortable temperature and humidity for steady breathing';
 }
 
 /**
- * Focused "Today" view showing current conditions, plain-English metric
- * translations, 1-tap quick verdicts, and adaptive solo/household next steps.
+ * Calm, assistant-first Phase 2 loading skeleton matching the 12-col + strip + 4-card bento geometry.
+ */
+export function TodaySkeleton(): JSX.Element {
+  return (
+    <div
+      aria-label="Loading daily air quality briefing"
+      className="space-y-4 sm:space-y-6"
+    >
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="skeleton-shimmer h-80 rounded-3xl border border-line lg:col-span-5" />
+        <div className="skeleton-shimmer h-80 rounded-3xl border border-line lg:col-span-7" />
+      </div>
+      <div className="skeleton-shimmer h-40 rounded-3xl border border-line" />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="skeleton-shimmer h-36 rounded-2xl border border-line" />
+        <div className="skeleton-shimmer h-36 rounded-2xl border border-line" />
+        <div className="skeleton-shimmer h-36 rounded-2xl border border-line" />
+        <div className="skeleton-shimmer h-36 rounded-2xl border border-line" />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Phase 2 redesigned "Today" daily briefing:
+ * 1. Top 12-col split: Personal Briefing Hero Card (left) + Next Up & Precautions (right)
+ * 2. Full-width Waking-Hours Air Strip (5 AM – 9 PM)
+ * 3. 4-card Winter & Dispersion Bento Grid
+ * 4. Cold/CO safety alerts, Household Shield, Quick Verdicts, and full metric explainer
  */
 export function TodayView({
   activeTarget,
+  profile,
   accountSetup,
   conditions,
   plan,
@@ -145,28 +175,59 @@ export function TodayView({
   selectedMemberFilter,
   onSelectMemberFilter,
   onOpenDayPlan,
+  onOpenHousehold,
+  onOpenAssistant,
   getAuthHeaders,
 }: TodayViewProps): JSX.Element {
   const [showMetricDetails, setShowMetricDetails] = useState<boolean>(false);
+  const [checkedChips, setCheckedChips] = useState<Record<string, boolean>>({});
 
+  const householdPill = buildHouseholdContextPill(accountSetup, profile);
+  const bandMeta = getCpcbBandMeta(conditions.naqi.index);
+  const personalCall = buildPersonalCall(conditions);
+  const dispersion = getDispersionMeta(
+    conditions.weather.wind_kph,
+    conditions.weather.wind_direction_deg,
+  );
+  const nextUp = buildNextUpBriefing(conditions, plan, accountSetup, profile);
+  const wakingSummary = buildWakingHoursSummary(conditions);
+  const ventInfo = formatVentilationSlot(conditions);
   const plainMetrics = buildPlainMetrics(conditions);
-  const carryItems = buildCarryChecklist(conditions, accountSetup);
+
   const memberAlerts = plan.member_alerts ?? [];
   const visibleMemberAlerts =
     selectedMemberFilter === null
       ? memberAlerts
       : memberAlerts.filter((m) => m.member_name === selectedMemberFilter);
 
-  const nextBlock = plan.routine_blocks[0] ?? null;
-  const bestWindow = conditions.hourly_window.best_outdoor_window;
+  const markerLeftPct = Math.min(
+    98,
+    Math.max(2, (conditions.naqi.index / 500) * 100),
+  );
+
+  const pm25Value = conditions.pollutants.pm2_5;
+  const pm25Rounded = pm25Value !== null ? Math.round(pm25Value * 10) / 10 : null;
+  const pm25BarPct =
+    pm25Value !== null
+      ? Math.min(100, Math.max(4, (pm25Value / CPCB_PM25_BAR_MAX) * 100))
+      : 0;
+  const safeLimitMarkerPct = (CPCB_PM25_SAFE_LIMIT / CPCB_PM25_BAR_MAX) * 100;
+
+  const isWinterChill =
+    conditions.weather.feels_like_c <= 15 ||
+    conditions.safety.cold_alert !== 'none';
+
+  const toggleChip = (id: string): void => {
+    setCheckedChips((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   return (
-    <div className="min-w-0 space-y-4 sm:space-y-6">
+    <div className="min-w-0 space-y-5 sm:space-y-6">
       {activeTarget.kind === 'live' &&
         timeline?.travel_alert?.away_from_home === true && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-100">
+          <div className="status-badge-moderate flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs">
             <span>{timeline.travel_alert.summary}</span>
-            <span className="tabular-nums font-semibold text-amber-200">
+            <span className="tabular-nums font-semibold">
               Here: NAQI {timeline.travel_alert.current_naqi} ·{' '}
               {timeline.travel_alert.home_label}: NAQI{' '}
               {timeline.travel_alert.home_naqi}
@@ -174,39 +235,33 @@ export function TodayView({
           </div>
         )}
 
-      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
+      {/* 1. Top 12-Column Split Row */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Left: Personal Briefing Hero Card */}
         <section
           aria-labelledby="hero-naqi-heading"
-          className="surface-card relative overflow-hidden rounded-3xl border border-white/[0.08] bg-slate-900/70 p-4 backdrop-blur-xl sm:min-h-[260px] sm:p-6 lg:col-span-5"
+          className="surface-card flex flex-col justify-between gap-4 rounded-3xl border border-line bg-card p-5 sm:p-6 lg:col-span-5"
         >
-          <AtmosphereCanvas
-            naqiIndex={conditions.naqi.index}
-            windKph={conditions.weather.wind_kph}
-            coldAlert={conditions.safety.cold_alert}
-          />
-
-          <div className="relative z-10 flex h-full flex-col justify-between gap-3 sm:gap-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h2
-                  id="hero-naqi-heading"
-                  className="text-lg font-bold text-white sm:text-xl"
-                >
-                  {headingText}
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-300">
-                  Dominant:{' '}
-                  <span className="font-mono text-white">
-                    {formatPollutantLabel(conditions.naqi.dominant_pollutant)}
-                  </span>
-                </p>
-              </div>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                data-testid="hero-household-pill"
+                onClick={onOpenHousehold}
+                className="inline-flex min-h-[28px] max-w-full items-center gap-1.5 rounded-full border border-line bg-elevated px-3 py-1 text-[11px] font-medium text-ink transition hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                <Sparkles
+                  aria-hidden="true"
+                  className="h-3 w-3 shrink-0 text-accent-text"
+                />
+                <span className="truncate">{householdPill.label}</span>
+              </button>
 
               <span
-                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                   conditions.is_fallback
-                    ? 'border-amber-400/30 bg-amber-500/15 text-amber-200'
-                    : 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
+                    ? 'status-badge-moderate'
+                    : 'status-badge-good'
                 }`}
               >
                 {getSensorProvenanceLabel(conditions)}
@@ -214,141 +269,492 @@ export function TodayView({
             </div>
 
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-slate-300">
-                CPCB NAQI
-              </p>
-              <div className="mt-1 flex flex-wrap items-baseline gap-3">
-                <span className="tabular-nums text-5xl font-extrabold tracking-tight text-white sm:text-6xl">
-                  {conditions.naqi.index}
+              <h1
+                id="hero-naqi-heading"
+                className="font-display text-lg font-bold tracking-tight text-ink sm:text-xl"
+              >
+                {headingText}
+              </h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 rounded-full ${bandMeta.dotClass}`}
+                  />
+                  <span>CURRENT AIR QUALITY</span>
                 </span>
-                <span
-                  className={`rounded-full border px-3 py-1 text-xs font-bold ${getNaqiBadgeClass(conditions.naqi.category)}`}
-                >
-                  {conditions.naqi.category}
+                <span aria-hidden="true">·</span>
+                <span>CPCB NAQI</span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {formatPollutantLabel(conditions.naqi.dominant_pollutant)}
                 </span>
               </div>
-              <p className="mt-2.5 text-xs leading-relaxed text-slate-200">
-                {plainMetrics.livedSummary}
-              </p>
             </div>
 
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-slate-950/60 px-3.5 py-2 text-xs">
-                <span className="tabular-nums font-semibold text-teal-300">
-                  {conditions.naqi.who_pm25_multiple !== null
-                    ? `${conditions.naqi.who_pm25_multiple}× WHO 2021`
-                    : 'WHO ratio N/A'}
-                </span>
-                <span className="tabular-nums text-slate-300">
-                  PM2.5:{' '}
-                  {conditions.pollutants.pm2_5 !== null
-                    ? `${conditions.pollutants.pm2_5} µg/m³`
-                    : 'N/A'}
-                </span>
-              </div>
-
-              <div
-                aria-label="Before you step out"
-                className="rounded-2xl border border-white/[0.08] bg-slate-950/60 px-3.5 py-2.5"
+            <div className="flex flex-wrap items-baseline gap-3">
+              <span
+                data-testid="hero-naqi-score"
+                className="tabular-nums font-display text-5xl font-extrabold tracking-tight text-ink sm:text-6xl"
               >
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Before you step out
-                </p>
-                <div className="mt-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
-                  {carryItems.map((item) => (
+                {conditions.naqi.index}
+              </span>
+              <span
+                data-testid="hero-naqi-band"
+                className={`rounded-full border px-3 py-1 text-xs font-bold ${bandMeta.badgeClass}`}
+              >
+                {bandMeta.label}
+              </span>
+            </div>
+
+            {/* Horizontal CPCB NAQI Spectrum Bar (0 to 500+) */}
+            <div className="space-y-1.5 pt-1">
+              <div
+                aria-label={`CPCB NAQI spectrum showing ${conditions.naqi.index} out of 500`}
+                className="relative h-2.5 w-full rounded-full bg-elevated"
+              >
+                <div className="flex h-full w-full overflow-hidden rounded-full">
+                  {CPCB_SPECTRUM_SEGMENTS.map((seg) => (
                     <span
-                      key={item.id}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-teal-400/25 bg-teal-500/10 px-2.5 py-1 text-xs font-medium text-teal-100"
-                    >
-                      <CarryIcon icon={item.icon} />
-                      <span>{item.label}</span>
-                    </span>
+                      key={seg.label}
+                      title={seg.label}
+                      style={{
+                        width: `${seg.widthPct}%`,
+                        backgroundColor: seg.color,
+                      }}
+                      className="h-full opacity-85"
+                    />
                   ))}
                 </div>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    left: `${markerLeftPct}%`,
+                    boxShadow: `0 0 10px ${bandMeta.barColor}`,
+                  }}
+                  className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-ink"
+                />
               </div>
-
-              <button
-                type="button"
-                aria-expanded={showMetricDetails}
-                onClick={() => setShowMetricDetails((prev) => !prev)}
-                className="flex min-h-[40px] w-full items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:border-teal-400/40 hover:bg-white/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Info aria-hidden="true" className="h-3.5 w-3.5 text-teal-300" />
-                  <span>What these numbers mean</span>
-                </span>
-                {showMetricDetails ? (
-                  <ChevronUp aria-hidden="true" className="h-4 w-4 text-slate-400" />
-                ) : (
-                  <ChevronDown aria-hidden="true" className="h-4 w-4 text-slate-400" />
-                )}
-              </button>
+              <div className="flex justify-between text-[10px] font-medium tabular-nums text-ink-muted">
+                <span>0</span>
+                <span>100</span>
+                <span>200</span>
+                <span>300</span>
+                <span>400</span>
+                <span>500+</span>
+              </div>
             </div>
+
+            <p className="text-sm font-medium leading-relaxed text-ink">
+              {personalCall}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-muted">
+            <span className="tabular-nums">
+              {conditions.weather.temp_c}°C (feels{' '}
+              {conditions.weather.feels_like_c}°C)
+            </span>
+            <span className="tabular-nums">
+              Wind {conditions.weather.wind_kph} km/h · Dispersion:{' '}
+              <strong className="font-semibold text-ink">
+                {dispersion.level}
+              </strong>
+            </span>
           </div>
         </section>
 
-        <div className="lg:col-span-7">
-          <VerdictCard
-            naqi={conditions.naqi}
-            safety={conditions.safety}
-            weather={conditions.weather}
-          />
-        </div>
-      </div>
-
-      {showMetricDetails && (
+        {/* Right: Proactive Next Up & Precautions Card */}
         <section
-          aria-labelledby="plain-metrics-heading"
-          className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
+          aria-labelledby="next-up-heading"
+          className="surface-card flex flex-col justify-between gap-4 rounded-3xl border border-line bg-card p-5 sm:p-6 lg:col-span-7"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3
-                id="plain-metrics-heading"
-                className="text-base font-semibold text-white"
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p
+                id="next-up-heading"
+                className="text-[11px] font-bold uppercase tracking-wider text-ink-muted"
               >
-                What these numbers mean
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Plain-English breakdown of each pollutant and weather signal right now
+                {nextUp.headerLabel}
               </p>
+              <span
+                className={`rounded-full border px-3 py-1 text-xs font-bold ${nextUp.statusClass}`}
+              >
+                {nextUp.statusLabel}
+              </span>
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="font-display text-xl font-bold tracking-tight text-ink sm:text-2xl">
+                  {nextUp.headline}
+                </h2>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-elevated px-3 py-1 text-xs font-semibold tabular-nums text-ink">
+                  <Clock
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 text-accent-text"
+                  />
+                  <span>{nextUp.timeLabel}</span>
+                </span>
+              </div>
+              <p className="mt-2 rounded-2xl border border-line bg-elevated/60 px-3.5 py-2.5 text-xs leading-relaxed text-ink-muted">
+                {nextUp.fallbackLine}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                Tap to mark ready
+              </p>
+              <div
+                role="group"
+                aria-label="Actionable precautions checklist"
+                className="flex flex-wrap gap-2"
+              >
+                {nextUp.chips.map((chip) => {
+                  const checked = Boolean(checkedChips[chip.id]);
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      aria-pressed={checked}
+                      onClick={() => toggleChip(chip.id)}
+                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-2xl border px-3.5 py-2 text-left text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
+                        checked
+                          ? 'border-accent bg-accent text-accent-ink shadow-sm'
+                          : 'border-line bg-elevated/70 text-ink hover:border-accent/50 hover:bg-elevated'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                          checked
+                            ? 'border-accent-ink bg-accent-ink text-accent'
+                            : 'border-ink-muted/40'
+                        }`}
+                      >
+                        {checked && <Check className="h-3 w-3 stroke-[3]" />}
+                      </span>
+                      <span>{chip.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {plainMetrics.metrics.map((item) => (
+          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
+              <MessageSquare
+                aria-hidden="true"
+                className="h-3.5 w-3.5 text-accent-text"
+              />
+              <span>Quick ask:</span>
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {nextUp.quickAsks.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  onClick={() => onOpenAssistant(prompt)}
+                  className="min-h-[34px] rounded-full border border-line bg-elevated/70 px-3 py-1 text-xs font-medium text-ink transition hover:border-accent hover:bg-accent/15 hover:text-accent-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* 2. Full-Width Waking-Hours Air Strip (5 AM – 9 PM) */}
+      <section
+        aria-labelledby="waking-hours-heading"
+        className="surface-card rounded-3xl border border-line bg-card p-5 sm:p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2
+            id="waking-hours-heading"
+            className="text-xs font-bold uppercase tracking-wider text-ink-muted"
+          >
+            TODAY&apos;S WAKING HOURS · 5 AM – 9 PM
+          </h2>
+          <span className="text-xs text-ink-muted">
+            Hourly air &amp; wind
+          </span>
+        </div>
+
+        {wakingSummary.slots.length > 0 ? (
+          <div className="mt-4 flex gap-2.5 overflow-x-auto pb-1 no-scrollbar lg:grid lg:grid-cols-9 lg:overflow-visible lg:pb-0">
+            {wakingSummary.slots.map((slot) => (
               <div
-                key={item.key}
-                className="rounded-2xl border border-white/[0.08] bg-slate-950/60 p-3.5"
+                key={slot.hour24}
+                data-testid={`waking-slot-${slot.hour24}`}
+                className={`flex min-w-[108px] shrink-0 flex-col justify-between gap-2 rounded-2xl border p-3 transition lg:min-w-0 lg:shrink ${
+                  slot.isBest
+                    ? 'border-accent bg-accent/10'
+                    : slot.isNow
+                      ? 'border-ink/35 bg-elevated'
+                      : 'border-line bg-elevated/55'
+                }`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white">
-                      {item.label}
-                    </p>
-                    <p className="tabular-nums mt-0.5 text-xs font-mono text-slate-300">
-                      {item.rawValue}
-                    </p>
-                  </div>
-                  <span
-                    className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getMetricToneBadgeClass(item.levelTone)}`}
-                  >
-                    {item.level}
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-display text-xs font-bold text-ink">
+                    {slot.timeLabel}
                   </span>
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 shrink-0 rounded-full ${slot.band.dotClass}`}
+                  />
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                  {item.impact}
+
+                {(slot.isNow || slot.isBest) && (
+                  <div className="flex flex-wrap gap-1">
+                    {slot.isNow && (
+                      <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-bold text-surface">
+                        Now
+                      </span>
+                    )}
+                    {slot.isBest && (
+                      <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-accent-ink">
+                        Best Window
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <p className="tabular-nums font-display text-lg font-extrabold text-ink">
+                    {slot.naqi}
+                  </p>
+                  <p className="truncate text-[11px] font-semibold text-ink-muted">
+                    {slot.band.label}
+                  </p>
+                </div>
+
+                <p className="tabular-nums text-[11px] text-ink-muted">
+                  {slot.windKph !== null ? `${slot.windKph} km/h` : 'Wind —'}
                 </p>
               </div>
             ))}
           </div>
-        </section>
-      )}
+        ) : (
+          <p className="mt-3 text-xs text-ink-muted">
+            Hourly waking-hour forecast is temporarily unavailable.
+          </p>
+        )}
+
+        <p className="mt-3.5 border-t border-line pt-3 text-xs leading-relaxed text-ink-muted">
+          {wakingSummary.trendNote}
+        </p>
+      </section>
+
+      {/* 3. 4-Card Winter & Dispersion Bento Grid */}
+      <section
+        aria-label="Winter and dispersion breakdown"
+        className="grid grid-cols-2 gap-4 lg:grid-cols-4"
+      >
+        {/* Card 1: PM2.5 */}
+        <article className="surface-card flex flex-col justify-between gap-3 rounded-2xl border border-line bg-card p-4 sm:p-5">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+              PM2.5
+            </p>
+            <p className="tabular-nums mt-1.5 font-display text-2xl font-extrabold text-ink">
+              {pm25Rounded !== null ? `${pm25Rounded} µg/m³` : 'N/A'}
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="relative h-2 w-full rounded-full bg-elevated">
+              <div
+                style={{ width: `${pm25BarPct}%` }}
+                className={`h-full rounded-full ${
+                  pm25Value !== null && pm25Value <= CPCB_PM25_SAFE_LIMIT
+                    ? 'bg-emerald-500'
+                    : 'bg-accent'
+                }`}
+              />
+              <span
+                aria-hidden="true"
+                title="CPCB 24h safe limit: 60 µg/m³"
+                style={{ left: `${safeLimitMarkerPct}%` }}
+                className="absolute -top-0.5 h-3 w-0.5 bg-ink"
+              />
+            </div>
+            <p className="text-[11px] font-medium text-ink-muted">
+              CPCB 24h limit: 60 µg/m³
+            </p>
+          </div>
+
+          <p className="text-xs leading-relaxed text-ink-muted">
+            {pm25Value === null
+              ? 'Fine dust reading unavailable right now.'
+              : pm25Value <= CPCB_PM25_SAFE_LIMIT
+                ? 'Within India’s 60 µg/m³ 24-hour standard.'
+                : 'Above 60 µg/m³ limit — fine dust strains lungs.'}
+          </p>
+        </article>
+
+        {/* Card 2: WIND */}
+        <article className="surface-card flex flex-col justify-between gap-3 rounded-2xl border border-line bg-card p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                WIND
+              </p>
+              <p className="tabular-nums mt-1.5 font-display text-2xl font-extrabold text-ink">
+                {conditions.weather.wind_kph} km/h
+              </p>
+              <p className="mt-0.5 text-xs font-semibold text-accent-text">
+                {dispersion.cardinal !== null
+                  ? `From ${dispersion.cardinal}`
+                  : `Dispersion: ${dispersion.level}`}
+              </p>
+            </div>
+
+            <svg
+              viewBox="0 0 44 44"
+              aria-hidden="true"
+              className="h-10 w-10 shrink-0 text-ink-muted"
+            >
+              <circle
+                cx="22"
+                cy="22"
+                r="19"
+                fill="none"
+                stroke="currentColor"
+                strokeOpacity="0.28"
+                strokeWidth="1.5"
+              />
+              <text
+                x="22"
+                y="9"
+                textAnchor="middle"
+                fill="currentColor"
+                fontSize="6"
+                fontWeight="700"
+              >
+                N
+              </text>
+              <g
+                transform={`rotate(${conditions.weather.wind_direction_deg ?? 0} 22 22)`}
+              >
+                <polygon
+                  points="22,10 26,25 22,22 18,25"
+                  fill="var(--accent-bg)"
+                />
+              </g>
+            </svg>
+          </div>
+
+          <p className="text-xs leading-relaxed text-ink-muted">
+            {dispersion.takeaway} · Dispersion:{' '}
+            <strong className="font-semibold text-ink">
+              {dispersion.level}
+            </strong>
+          </p>
+        </article>
+
+        {/* Card 3: INDOOR VENTILATION */}
+        <article className="surface-card flex flex-col justify-between gap-3 rounded-2xl border border-line bg-card p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                INDOOR VENTILATION
+              </p>
+              <p className="tabular-nums mt-1.5 font-display text-lg font-extrabold leading-snug text-ink sm:text-xl">
+                {ventInfo.windowText}
+              </p>
+            </div>
+            <Wind
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-accent-text"
+            />
+          </div>
+
+          <p className="text-xs leading-relaxed text-ink-muted">
+            {ventInfo.actionNote}
+          </p>
+        </article>
+
+        {/* Card 4: WINTER CHILL / COMFORT */}
+        <article className="surface-card flex flex-col justify-between gap-3 rounded-2xl border border-line bg-card p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                {isWinterChill ? 'WINTER CHILL' : 'COMFORT'}
+              </p>
+              <p className="tabular-nums mt-1.5 font-display text-2xl font-extrabold text-ink">
+                Feels {conditions.weather.feels_like_c}°C
+              </p>
+              <p className="tabular-nums mt-0.5 text-xs font-semibold text-ink-muted">
+                Humidity {conditions.weather.humidity_pct}%
+              </p>
+            </div>
+            <ThermometerSnowflake
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-accent-text"
+            />
+          </div>
+
+          <p className="text-xs leading-relaxed text-ink-muted">
+            {getComfortTakeaway(
+              conditions.weather.feels_like_c,
+              conditions.weather.humidity_pct,
+            )}
+          </p>
+        </article>
+      </section>
 
       <ColdCoBanner
         safety={conditions.safety}
         weather={conditions.weather}
       />
+
+      {!isSoloMode && memberAlerts.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-ink-muted">
+              Filter by person:
+            </span>
+            <button
+              type="button"
+              onClick={() => onSelectMemberFilter(null)}
+              aria-pressed={selectedMemberFilter === null}
+              className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-medium transition ${
+                selectedMemberFilter === null
+                  ? 'border-accent bg-accent text-accent-ink'
+                  : 'border-line bg-card text-ink-muted hover:text-ink'
+              }`}
+            >
+              All
+            </button>
+            {memberAlerts.map((alert) => {
+              const active = selectedMemberFilter === alert.member_name;
+              return (
+                <button
+                  key={`${alert.member_name}-${alert.relationship}`}
+                  type="button"
+                  onClick={() =>
+                    onSelectMemberFilter(active ? null : alert.member_name)
+                  }
+                  aria-pressed={active}
+                  className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-medium transition ${
+                    active
+                      ? 'border-accent bg-accent text-accent-ink'
+                      : 'border-line bg-card text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  {alert.member_name}
+                </button>
+              );
+            })}
+          </div>
+
+          <HouseholdShield memberAlerts={visibleMemberAlerts} />
+        </div>
+      )}
 
       <QuickVerdictCard
         locationKey={
@@ -378,111 +784,90 @@ export function TodayView({
         getAuthHeaders={getAuthHeaders}
       />
 
-      {!isSoloMode && memberAlerts.length > 0 ? (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-slate-400">
-              Filter by person:
-            </span>
-            <button
-              type="button"
-              onClick={() => onSelectMemberFilter(null)}
-              aria-pressed={selectedMemberFilter === null}
-              className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-medium transition ${
-                selectedMemberFilter === null
-                  ? 'border-teal-400 bg-teal-400/20 text-teal-200'
-                  : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/25'
-              }`}
-            >
-              All
-            </button>
-            {memberAlerts.map((alert) => {
-              const active = selectedMemberFilter === alert.member_name;
-              return (
-                <button
-                  key={`${alert.member_name}-${alert.relationship}`}
-                  type="button"
-                  onClick={() =>
-                    onSelectMemberFilter(active ? null : alert.member_name)
-                  }
-                  aria-pressed={active}
-                  className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-medium transition ${
-                    active
-                      ? 'border-teal-400 bg-teal-400/20 text-teal-200'
-                      : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/25'
-                  }`}
-                >
-                  {alert.member_name}
-                </button>
-              );
-            })}
-          </div>
-
-          <HouseholdShield memberAlerts={visibleMemberAlerts} />
-        </div>
-      ) : (
-        <section
-          aria-labelledby="solo-next-move-heading"
-          className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
+      {/* Collapsible Full Pollutant Breakdown */}
+      <div className="space-y-3">
+        <button
+          type="button"
+          aria-expanded={showMetricDetails}
+          onClick={() => setShowMetricDetails((prev) => !prev)}
+          className="surface-card flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-line bg-card px-5 py-3 text-xs font-semibold text-ink transition hover:border-accent/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Shield aria-hidden="true" className="h-4 w-4 text-teal-300" />
-              <h2
-                id="solo-next-move-heading"
-                className="text-base font-semibold text-white"
-              >
-                Your next move
-              </h2>
-            </div>
-            <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-teal-200">
-              Your protection: {getSoloProtectionLabel(conditions.safety.mask_tier)}
-            </span>
-          </div>
-
-          {nextBlock !== null ? (
-            <div className="mt-3 rounded-2xl border border-white/[0.08] bg-slate-950/55 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-xs font-semibold text-teal-300">
-                  {nextBlock.time_label}
-                </span>
-                {bestWindow !== null && (
-                  <span className="tabular-nums text-xs text-slate-400">
-                    Best outdoor window:{' '}
-                    <strong className="font-medium text-slate-200">
-                      {format12HourRange(
-                        bestWindow.start_time,
-                        bestWindow.end_time,
-                      )}
-                    </strong>
-                  </span>
-                )}
-              </div>
-              <p className="mt-1.5 text-sm font-semibold text-white">
-                {nextBlock.activity}
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                {nextBlock.action}
-              </p>
-            </div>
+          <span className="inline-flex items-center gap-2">
+            <Info aria-hidden="true" className="h-4 w-4 text-accent-text" />
+            <span>What these numbers mean</span>
+          </span>
+          {showMetricDetails ? (
+            <ChevronUp aria-hidden="true" className="h-4 w-4 text-ink-muted" />
           ) : (
-            <p className="mt-2 text-xs text-slate-300">{plan.summary}</p>
+            <ChevronDown aria-hidden="true" className="h-4 w-4 text-ink-muted" />
           )}
-        </section>
-      )}
+        </button>
+
+        {showMetricDetails && (
+          <section
+            aria-labelledby="plain-metrics-heading"
+            className="surface-card rounded-3xl border border-line bg-card p-5 sm:p-6"
+          >
+            <div>
+              <h3
+                id="plain-metrics-heading"
+                className="font-display text-base font-semibold text-ink"
+              >
+                What these numbers mean
+              </h3>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                Plain-English breakdown of each pollutant and weather signal right now
+              </p>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {plainMetrics.metrics.map((item) => (
+                <div
+                  key={item.key}
+                  className="rounded-2xl border border-line bg-elevated/60 p-3.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-ink">
+                        {item.label}
+                      </p>
+                      <p className="tabular-nums mt-0.5 font-mono text-xs text-ink-muted">
+                        {item.rawValue}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getMetricToneBadgeClass(item.levelTone)}`}
+                    >
+                      {item.level}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+                    {item.impact}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
 
       <button
         type="button"
         onClick={onOpenDayPlan}
-        className="surface-card flex min-h-[56px] w-full items-center justify-between gap-4 rounded-3xl border border-white/[0.08] bg-slate-900/70 px-5 py-4 text-left backdrop-blur-xl transition hover:border-teal-400/35 hover:bg-slate-900/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 sm:px-6"
+        className="surface-card flex min-h-[56px] w-full items-center justify-between gap-4 rounded-3xl border border-line bg-card px-5 py-4 text-left transition hover:border-accent/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:px-6"
       >
         <div>
-          <p className="text-sm font-semibold text-white">View full Day Plan</p>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="font-display text-sm font-semibold text-ink">
+            View full Day Plan
+          </p>
+          <p className="mt-0.5 text-xs text-ink-muted">
             24-hour PM2.5 outlook, time-slotted checklist, and indoor defense
           </p>
         </div>
-        <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-teal-300" />
+        <ArrowRight
+          aria-hidden="true"
+          className="h-4 w-4 shrink-0 text-accent-text"
+        />
       </button>
     </div>
   );

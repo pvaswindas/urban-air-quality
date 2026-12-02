@@ -56,7 +56,7 @@ import { PlacesView } from './views/PlacesView';
 import { PrivacyView } from './views/PrivacyView';
 import { ProfileView } from './views/ProfileView';
 import { TermsView } from './views/TermsView';
-import { TodayView } from './views/TodayView';
+import { TodaySkeleton, TodayView } from './views/TodayView';
 
 function parseCurrentView(): AppView {
   const path = window.location.pathname;
@@ -1124,14 +1124,7 @@ export function App(): JSX.Element {
               onOpenProfileDrawer={() => setIsDrawerOpen(true)}
             />
           ) : isLoading && (plan === null || activeView === 'today') ? (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                <div className="skeleton-shimmer h-64 rounded-2xl border border-line lg:col-span-5" />
-                <div className="skeleton-shimmer h-64 rounded-2xl border border-line lg:col-span-7" />
-              </div>
-              <div className="skeleton-shimmer h-40 rounded-2xl border border-line" />
-              <div className="skeleton-shimmer h-56 rounded-2xl border border-line" />
-            </div>
+            <TodaySkeleton />
           ) : (
             activeTarget !== null &&
             conditions !== null &&
@@ -1150,6 +1143,7 @@ export function App(): JSX.Element {
                     selectedMemberFilter={selectedMemberFilter}
                     onSelectMemberFilter={setSelectedMemberFilter}
                     onOpenDayPlan={() => handleSelectView('plan')}
+                    onOpenHousehold={() => handleSelectView('household')}
                     onOpenAssistant={handleOpenAssistant}
                     getAuthHeaders={getAuthHeaders}
                   />
