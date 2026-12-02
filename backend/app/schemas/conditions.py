@@ -81,6 +81,7 @@ class WeatherSnapshot(BaseModel):
     feels_like_c: float
     humidity_pct: float
     wind_kph: float
+    wind_direction_deg: float | None = None
     is_cold_wave: bool
     weather_code: int | None = None
 
@@ -92,11 +93,13 @@ class HourlyPm25Point(BaseModel):
         time: ISO-8601 local or UTC timestamp string.
         pm2_5: Forecast PM2.5 concentration in ug/m3.
         temp_c: Forecast air temperature in degrees Celsius, if available.
+        wind_kph: Forecast wind speed in km/h, if available.
     """
 
     time: str
     pm2_5: float
     temp_c: float | None = None
+    wind_kph: float | None = None
 
 
 class TimeWindow(BaseModel):
