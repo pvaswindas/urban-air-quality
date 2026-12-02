@@ -9,10 +9,10 @@ interface RoutinePanelProps {
 }
 
 const RISK_STYLES: Record<RiskLevelType, string> = {
-  low: 'border-emerald-400/30 bg-emerald-500/15 text-emerald-300',
-  moderate: 'border-amber-400/30 bg-amber-500/15 text-amber-300',
-  high: 'border-orange-400/40 bg-orange-500/15 text-orange-300',
-  severe: 'border-rose-400/40 bg-rose-500/15 text-rose-300',
+  low: 'status-badge-good',
+  moderate: 'status-badge-moderate',
+  high: 'status-badge-poor',
+  severe: 'status-badge-severe',
 };
 
 function extractPhoneHref(entry: string): string | null {
@@ -103,38 +103,38 @@ export function RoutinePanel({
     <div className="space-y-6">
       <section
         aria-labelledby="routine-heading"
-        className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
+        className="rounded-3xl border border-line bg-card p-5 sm:p-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
             id="routine-heading"
-            className="text-base font-bold text-white sm:text-lg"
+            className="font-display text-base font-bold text-ink sm:text-lg"
           >
             {greeting}
           </h2>
           <button
             type="button"
             onClick={() => void handleCopyBrief()}
-            className="rounded-full border border-teal-400/35 bg-teal-500/10 px-3 py-1 text-xs font-semibold text-teal-200 transition hover:bg-teal-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+            className="rounded-full border border-accent/40 bg-accent/15 px-3 py-1 text-xs font-semibold text-accent-text transition hover:bg-accent/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           >
             {copiedBrief ? 'Copied!' : 'Copy safety brief'}
           </button>
         </div>
 
-        <p className="mt-3 rounded-xl border border-white/10 bg-slate-900/60 p-3.5 text-sm leading-relaxed text-slate-200">
+        <p className="mt-3 rounded-xl border border-line bg-elevated/60 p-3.5 text-sm leading-relaxed text-ink">
           {plan.summary}
         </p>
 
         <div className="mt-4">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-ink-muted">
             <span>Daily safety checklist</span>
-            <span className="font-mono text-teal-300">
+            <span className="font-mono font-semibold text-accent-text">
               {completedCount}/{totalBlocks} completed ({progressPct}%)
             </span>
           </div>
-          <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-white/10">
+          <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-elevated">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-teal-400 to-emerald-400 transition-all duration-300"
+              className="h-full rounded-full bg-accent transition-all duration-300"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -147,10 +147,10 @@ export function RoutinePanel({
             return (
               <div
                 key={slotKey}
-                className={`rounded-xl border p-3.5 transition ${
+                className={`rounded-2xl border p-3.5 transition ${
                   checked
-                    ? 'border-emerald-400/30 bg-emerald-500/10'
-                    : 'border-white/10 bg-slate-900/50 hover:border-white/20'
+                    ? 'border-emerald-500/35 bg-emerald-500/10'
+                    : 'border-line bg-elevated/50 hover:border-ink-muted/40'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -159,9 +159,9 @@ export function RoutinePanel({
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleSlot(slotKey)}
-                      className="h-4 w-4 rounded border-white/20 bg-slate-950 text-teal-400 focus:ring-teal-400"
+                      className="h-4 w-4 rounded border-line bg-surface accent-[var(--accent-bg)]"
                     />
-                    <span className="font-mono text-xs font-semibold text-teal-300">
+                    <span className="font-mono text-xs font-semibold text-accent-text">
                       {block.time_label}
                     </span>
                   </label>
@@ -170,12 +170,12 @@ export function RoutinePanel({
                     {block.member_name !== undefined &&
                       block.member_name !== null &&
                       block.member_name.trim() !== '' && (
-                        <span className="rounded-full border border-teal-400/30 bg-teal-400/15 px-2.5 py-0.5 text-[11px] font-semibold text-teal-200">
+                        <span className="rounded-full border border-accent/35 bg-accent/15 px-2.5 py-0.5 text-[11px] font-semibold text-accent-text">
                           {block.member_name}
                         </span>
                       )}
                     {block.mask_required && (
-                      <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-slate-950">
+                      <span className="rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-bold text-accent-ink">
                         N95 required
                       </span>
                     )}
@@ -189,17 +189,17 @@ export function RoutinePanel({
 
                 <p
                   className={`mt-2 text-sm font-semibold ${
-                    checked ? 'text-slate-400 line-through' : 'text-white'
+                    checked ? 'text-ink-muted line-through' : 'text-ink'
                   }`}
                 >
                   {block.activity}
                 </p>
-                <p className="mt-1 text-sm text-slate-300">{block.action}</p>
+                <p className="mt-1 text-sm text-ink-muted">{block.action}</p>
                 {block.trade_off !== undefined &&
                   block.trade_off !== null &&
                   block.trade_off !== '' && (
-                    <p className="mt-2 rounded-lg border border-amber-400/20 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-100">
-                      <strong className="font-semibold text-amber-200">
+                    <p className="status-badge-moderate mt-2 rounded-xl border px-3 py-2 text-xs leading-relaxed">
+                      <strong className="font-semibold">
                         How to manage &amp; cleaner option:
                       </strong>{' '}
                       {block.trade_off}
@@ -208,7 +208,7 @@ export function RoutinePanel({
                 {block.why_it_matters !== undefined &&
                   block.why_it_matters !== null &&
                   block.why_it_matters !== '' && (
-                    <p className="mt-1.5 text-xs text-teal-300/90">
+                    <p className="mt-1.5 text-xs text-accent-text">
                       <strong className="font-semibold">Direct impact:</strong>{' '}
                       {block.why_it_matters}
                     </p>
@@ -221,21 +221,21 @@ export function RoutinePanel({
 
       <section
         aria-labelledby="indoor-defense-heading"
-        className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
+        className="rounded-3xl border border-line bg-card p-5 sm:p-6"
       >
         <h3
           id="indoor-defense-heading"
-          className="text-base font-semibold text-white"
+          className="font-display text-base font-semibold text-ink"
         >
           Indoor defense
         </h3>
-        <ul className="mt-3 space-y-2.5 text-sm text-slate-300">
+        <ul className="mt-3 space-y-2.5 text-sm text-ink-muted">
           {plan.indoor_actions.map((action) => (
             <li
               key={action}
-              className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-slate-900/50 p-3"
+              className="flex items-start gap-2.5 rounded-xl border border-line bg-elevated/50 p-3 text-ink"
             >
-              <span aria-hidden="true" className="mt-0.5 text-teal-400">
+              <span aria-hidden="true" className="mt-0.5 text-accent-text">
                 ●
               </span>
               <span>{action}</span>
@@ -247,11 +247,11 @@ export function RoutinePanel({
       {plan.emergency_triggers.length > 0 && (
         <section
           aria-labelledby="emergency-heading"
-          className="rounded-2xl border border-rose-500/35 bg-rose-950/40 p-5 backdrop-blur-md"
+          className="status-badge-severe rounded-3xl border p-5"
         >
           <h3
             id="emergency-heading"
-            className="text-base font-semibold text-rose-200"
+            className="font-display text-base font-semibold"
           >
             Emergency triggers &amp; Indian helplines
           </h3>
@@ -265,15 +265,12 @@ export function RoutinePanel({
                 <a
                   key={entry}
                   href={telHref}
-                  className="inline-flex items-center rounded-lg border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-100 transition hover:bg-rose-500/35"
+                  className="inline-flex items-center rounded-xl border border-rose-500/40 bg-rose-500/20 px-3 py-1.5 text-xs font-semibold transition hover:bg-rose-500/30"
                 >
                   {linkLabel}
                 </a>
               ) : (
-                <p
-                  key={entry}
-                  className="w-full text-sm text-rose-100/90"
-                >
+                <p key={entry} className="w-full text-sm">
                   {entry}
                 </p>
               );

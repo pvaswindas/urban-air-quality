@@ -9,7 +9,7 @@ interface RelationshipPickerProps {
 }
 
 /**
- * Custom dark-mode selectable chip grid for picking a household member's relationship.
+ * Custom theme-aware selectable chip grid for picking a household member's relationship.
  */
 export function RelationshipPicker({
   value,
@@ -21,7 +21,7 @@ export function RelationshipPicker({
 
   return (
     <div className="space-y-1.5">
-      <span className="block text-xs font-medium text-slate-300">{label}</span>
+      <span className="block text-xs font-medium text-ink-muted">{label}</span>
       <div
         role="group"
         aria-label={label}
@@ -44,10 +44,10 @@ export function RelationshipPicker({
               onMouseLeave={() => setHoveredRel(null)}
               onFocus={() => setHoveredRel(option.value)}
               onBlur={() => setHoveredRel(null)}
-              className={`min-h-[40px] rounded-xl border px-3 py-2 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
+              className={`min-h-[40px] rounded-xl border px-3 py-2 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
                 selected
-                  ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
-                  : 'border-white/10 bg-slate-900/80 text-slate-300 hover:border-white/25 hover:text-white'
+                  ? 'border-accent bg-accent/15 text-accent-text'
+                  : 'border-line bg-elevated text-ink-muted hover:border-ink-muted/50 hover:text-ink'
               }`}
             >
               {option.label}
@@ -57,10 +57,10 @@ export function RelationshipPicker({
       </div>
       <p
         className={`text-[11px] transition-colors ${
-          highlightPartner ? 'text-teal-200' : 'text-slate-400'
+          highlightPartner ? 'text-accent-text' : 'text-ink-muted'
         }`}
       >
-        <span className="font-medium text-slate-300">Partner:</span>{' '}
+        <span className="font-medium text-ink">Partner:</span>{' '}
         Husband / Wife / Girlfriend / Boyfriend
       </p>
     </div>

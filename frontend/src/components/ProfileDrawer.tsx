@@ -120,18 +120,18 @@ export function ProfileDrawer({
       role="dialog"
       aria-modal="true"
       aria-labelledby="drawer-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/75 backdrop-blur-sm sm:items-stretch sm:justify-end"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-stretch sm:justify-end"
     >
-      <div className="flex max-h-[90vh] w-full flex-col rounded-t-3xl border-t border-white/[0.08] bg-slate-900 text-slate-100 shadow-2xl sm:h-full sm:max-h-none sm:max-w-md sm:rounded-none sm:border-l sm:border-t-0">
-        <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-white/20 sm:hidden" />
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
-          <h2 id="drawer-title" className="text-base font-bold text-white">
+      <div className="flex max-h-[90vh] w-full flex-col rounded-t-3xl border-t border-line bg-card text-ink shadow-2xl sm:h-full sm:max-h-none sm:max-w-md sm:rounded-none sm:border-l sm:border-t-0">
+        <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-line sm:hidden" />
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <h2 id="drawer-title" className="font-display text-base font-bold text-ink">
             Profile &amp; preferences
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-white/10 px-2.5 py-1 text-xs text-slate-300 hover:bg-white/10 hover:text-white"
+            className="rounded-lg border border-line bg-elevated px-2.5 py-1 text-xs text-ink-muted hover:text-ink"
           >
             Close
           </button>
@@ -139,14 +139,14 @@ export function ProfileDrawer({
 
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
           {isAuthEnabled && (
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-950/60 p-3.5">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-elevated/60 p-3.5">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-white">
+                <p className="text-xs font-semibold text-ink">
                   {isAuthenticated
                     ? (userDisplayName ?? 'Signed in')
                     : 'Guest mode'}
                 </p>
-                <p className="truncate text-[11px] text-slate-400">
+                <p className="truncate text-[11px] text-ink-muted">
                   {isAuthenticated
                     ? 'Synced across your devices'
                     : 'Sign in to sync places and routines'}
@@ -156,7 +156,7 @@ export function ProfileDrawer({
                 <button
                   type="button"
                   onClick={() => void signOutUser()}
-                  className="shrink-0 rounded-xl border border-rose-500/30 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/15"
+                  className="shrink-0 rounded-xl border border-rose-500/35 px-3 py-1.5 text-xs font-medium text-rose-500 hover:bg-rose-500/10"
                 >
                   Sign out
                 </button>
@@ -164,7 +164,7 @@ export function ProfileDrawer({
                 <button
                   type="button"
                   onClick={() => void signInWithGoogle()}
-                  className="shrink-0 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-slate-200"
+                  className="shrink-0 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink hover:opacity-90"
                 >
                   Sign in with Google
                 </button>
@@ -175,7 +175,7 @@ export function ProfileDrawer({
           <div>
             <label
               htmlFor="drawer-name"
-              className="block text-xs font-medium text-slate-300"
+              className="block text-xs font-medium text-ink-muted"
             >
               Display name
             </label>
@@ -187,14 +187,14 @@ export function ProfileDrawer({
                 setDraft((prev) => ({ ...prev, displayName: e.target.value }))
               }
               placeholder="Optional"
-              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none"
             />
           </div>
 
           <div>
             <label
               htmlFor="drawer-home-city"
-              className="block text-xs font-medium text-slate-300"
+              className="block text-xs font-medium text-ink-muted"
             >
               Home city
             </label>
@@ -205,19 +205,19 @@ export function ProfileDrawer({
               onChange={(e) =>
                 setDraft((prev) => ({ ...prev, homeCity: e.target.value }))
               }
-              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
             />
           </div>
 
           <div>
-            <span className="block text-xs font-medium text-slate-300">
+            <span className="block text-xs font-medium text-ink-muted">
               Saved city pills
             </span>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {draft.savedCities.map((c) => (
                 <span
                   key={c}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-xs text-slate-200"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-elevated px-2.5 py-1 text-xs text-ink"
                 >
                   {c}
                   {draft.savedCities.length > 1 && (
@@ -225,7 +225,7 @@ export function ProfileDrawer({
                       type="button"
                       onClick={() => removeSavedCity(c)}
                       aria-label={`Remove ${c}`}
-                      className="text-slate-400 hover:text-rose-400"
+                      className="text-ink-muted hover:text-rose-500"
                     >
                       ×
                     </button>
@@ -239,12 +239,12 @@ export function ProfileDrawer({
                 value={newCity}
                 onChange={(e) => setNewCity(e.target.value)}
                 placeholder="Add city pill"
-                className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-teal-400 focus:outline-none"
+                className="w-full rounded-xl border border-line bg-surface px-3 py-1.5 text-xs text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none"
               />
               <button
                 type="button"
                 onClick={addSavedCity}
-                className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10"
+                className="rounded-xl border border-line bg-elevated px-3 py-1.5 text-xs font-medium text-ink hover:border-ink-muted/40"
               >
                 Add
               </button>
@@ -254,7 +254,7 @@ export function ProfileDrawer({
           <div>
             <label
               htmlFor="drawer-persona"
-              className="block text-xs font-medium text-slate-300"
+              className="block text-xs font-medium text-ink-muted"
             >
               Persona
             </label>
@@ -267,7 +267,7 @@ export function ProfileDrawer({
                   persona: e.target.value as PersonaType,
                 }))
               }
-              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white focus:border-teal-400 focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
             >
               {(Object.keys(PERSONA_LABELS) as PersonaType[]).map((key) => (
                 <option key={key} value={key}>
@@ -278,7 +278,7 @@ export function ProfileDrawer({
           </div>
 
           <div>
-            <span className="block text-xs font-medium text-slate-300">
+            <span className="block text-xs font-medium text-ink-muted">
               Daily activities (max 5)
             </span>
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -291,10 +291,10 @@ export function ProfileDrawer({
                     key={act}
                     type="button"
                     onClick={() => toggleActivity(act)}
-                    className={`rounded-full border px-2.5 py-1 text-xs ${
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
                       active
-                        ? 'border-teal-400 bg-teal-400/20 text-teal-200'
-                        : 'border-white/10 text-slate-300'
+                        ? 'border-accent bg-accent/15 text-accent-text'
+                        : 'border-line bg-elevated text-ink-muted hover:text-ink'
                     }`}
                   >
                     {active ? '✓ ' : '+ '}
@@ -309,13 +309,13 @@ export function ProfileDrawer({
                 value={newActivity}
                 onChange={(e) => setNewActivity(e.target.value)}
                 placeholder="Custom activity"
-                className="w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-teal-400 focus:outline-none"
+                className="w-full rounded-xl border border-line bg-surface px-3 py-1.5 text-xs text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none"
               />
               <button
                 type="button"
                 onClick={addCustomActivity}
                 disabled={draft.activities.length >= 5}
-                className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 disabled:opacity-40"
+                className="rounded-xl border border-line bg-elevated px-3 py-1.5 text-xs font-medium text-ink hover:border-ink-muted/40 disabled:opacity-40"
               >
                 Add
               </button>
@@ -325,7 +325,7 @@ export function ProfileDrawer({
           <div>
             <label
               htmlFor="drawer-heating"
-              className="block text-xs font-medium text-slate-300"
+              className="block text-xs font-medium text-ink-muted"
             >
               Indoor heating
             </label>
@@ -338,7 +338,7 @@ export function ProfileDrawer({
                   indoorHeating: e.target.value as IndoorHeatingType,
                 }))
               }
-              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-2 text-xs text-white focus:border-teal-400 focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-line bg-surface px-2.5 py-2 text-xs text-ink focus:border-accent focus:outline-none"
             >
               {(Object.keys(HEATING_LABELS) as IndoorHeatingType[]).map(
                 (key) => (
@@ -350,7 +350,7 @@ export function ProfileDrawer({
             </select>
           </div>
 
-          <label className="flex items-center gap-2 text-sm text-slate-200">
+          <label className="flex items-center gap-2 text-sm text-ink">
             <input
               type="checkbox"
               checked={draft.hasAirPurifier}
@@ -360,13 +360,13 @@ export function ProfileDrawer({
                   hasAirPurifier: e.target.checked,
                 }))
               }
-              className="h-4 w-4 rounded border-white/20 bg-slate-950 text-teal-400"
+              className="h-4 w-4 rounded border-line bg-surface accent-[var(--accent-bg)]"
             />
             Household has an ozone-free HEPA air purifier
           </label>
 
           {onNavigate !== undefined && (
-            <div className="flex flex-wrap items-center gap-3 border-t border-white/10 pt-4 text-xs text-slate-400">
+            <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4 text-xs text-ink-muted">
               {(
                 [
                   ['privacy', 'Privacy'],
@@ -381,7 +381,7 @@ export function ProfileDrawer({
                     onNavigate(viewKey);
                     onClose();
                   }}
-                  className="font-medium transition hover:text-teal-300"
+                  className="font-medium transition hover:text-accent-text"
                 >
                   {linkLabel}
                 </button>
@@ -390,18 +390,18 @@ export function ProfileDrawer({
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-white/10 px-5 py-4">
+        <div className="flex items-center justify-between border-t border-line px-5 py-4">
           <button
             type="button"
             onClick={onReset}
-            className="text-xs font-medium text-rose-400 hover:text-rose-300"
+            className="text-xs font-medium text-rose-500 hover:underline"
           >
             Reset profile
           </button>
           <button
             type="button"
             onClick={() => onSave(draft)}
-            className="rounded-lg bg-teal-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-teal-300"
+            className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:opacity-90"
           >
             Save &amp; refresh plan
           </button>

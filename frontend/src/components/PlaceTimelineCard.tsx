@@ -1,3 +1,4 @@
+import { getCpcbBandMeta } from '../lib/todayBriefing';
 import type { SavedPlace, TimelineResponse } from '../types/conditions';
 import { PlaceCategoryIcon } from './PlaceCategoryIcon';
 
@@ -8,16 +9,6 @@ interface PlaceTimelineCardProps {
   activePlaceId: string | null;
   onOpenPlacesModal: () => void;
   onSelectPlace: (place: SavedPlace) => void;
-}
-
-function getStopBadgeClass(naqi: number): string {
-  if (naqi <= 100) {
-    return 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200';
-  }
-  if (naqi <= 200) {
-    return 'border-amber-400/35 bg-amber-500/15 text-amber-200';
-  }
-  return 'border-rose-400/35 bg-rose-500/15 text-rose-200';
 }
 
 /**
@@ -36,16 +27,16 @@ export function PlaceTimelineCard({
     return (
       <section
         aria-labelledby="place-timeline-heading"
-        className="surface-card flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
+        className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-line bg-card p-5 sm:p-6"
       >
         <div>
           <h2
             id="place-timeline-heading"
-            className="text-base font-bold text-white"
+            className="font-display text-base font-bold text-ink"
           >
             Your day across places
           </h2>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-ink-muted">
             Save Home, Office, School, or Gym to see air quality across your
             daily stops in one view.
           </p>
@@ -53,7 +44,7 @@ export function PlaceTimelineCard({
         <button
           type="button"
           onClick={onOpenPlacesModal}
-          className="rounded-xl border border-teal-400/35 bg-teal-500/15 px-4 py-2 text-xs font-semibold text-teal-200 transition-colors duration-200 hover:bg-teal-500/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400"
+          className="rounded-xl border border-accent/40 bg-accent/15 px-4 py-2 text-xs font-semibold text-accent-text transition-colors duration-200 hover:bg-accent/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
         >
           Add your regular places
         </button>
@@ -66,24 +57,24 @@ export function PlaceTimelineCard({
   return (
     <section
       aria-labelledby="place-timeline-heading"
-      className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
+      className="rounded-3xl border border-line bg-card p-5 sm:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2
             id="place-timeline-heading"
-            className="text-base font-bold text-white"
+            className="font-display text-base font-bold text-ink"
           >
             Your day across places
           </h2>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-ink-muted">
             Tap any stop to switch the dashboard to that location.
           </p>
         </div>
         <button
           type="button"
           onClick={onOpenPlacesModal}
-          className="text-xs font-semibold text-teal-300 hover:underline"
+          className="text-xs font-semibold text-accent-text hover:underline"
         >
           Manage places
         </button>
@@ -91,8 +82,8 @@ export function PlaceTimelineCard({
 
       {isLoading && stops.length === 0 ? (
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="skeleton-shimmer h-24 rounded-2xl border border-white/10" />
-          <div className="skeleton-shimmer h-24 rounded-2xl border border-white/10" />
+          <div className="skeleton-shimmer h-24 rounded-2xl border border-line" />
+          <div className="skeleton-shimmer h-24 rounded-2xl border border-line" />
         </div>
       ) : (
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -101,6 +92,7 @@ export function PlaceTimelineCard({
               (p) => p.id === stop.place_id,
             );
             const isActive = activePlaceId === stop.place_id;
+            const band = getCpcbBandMeta(stop.naqi);
             return (
               <button
                 key={stop.place_id}
@@ -111,10 +103,10 @@ export function PlaceTimelineCard({
                     onSelectPlace(matchedPlace);
                   }
                 }}
-                className={`flex flex-col justify-between rounded-2xl border p-4 text-left transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
+                className={`flex flex-col justify-between rounded-2xl border p-4 text-left transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
                   isActive
-                    ? 'border-teal-400/45 bg-teal-500/10'
-                    : 'border-white/[0.08] bg-slate-950/60 hover:border-white/20 hover:bg-slate-950/80'
+                    ? 'border-accent/55 bg-accent/10'
+                    : 'border-line bg-elevated/70 hover:border-ink-muted/40 hover:bg-elevated'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -122,30 +114,30 @@ export function PlaceTimelineCard({
                     <div className="flex items-center gap-1.5">
                       <PlaceCategoryIcon
                         category={stop.category}
-                        className="h-4 w-4 shrink-0 text-teal-300"
+                        className="h-4 w-4 shrink-0 text-accent-text"
                       />
-                      <span className="truncate text-sm font-bold text-white">
+                      <span className="truncate text-sm font-bold text-ink">
                         {stop.label}
                       </span>
                     </div>
-                    <p className="tabular-nums mt-0.5 text-[11px] text-slate-400">
+                    <p className="tabular-nums mt-0.5 text-[11px] text-ink-muted">
                       {stop.time_window} · {stop.city}
                     </p>
                   </div>
 
                   <span
-                    className={`tabular-nums shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${getStopBadgeClass(stop.naqi)}`}
+                    className={`tabular-nums shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${band.badgeClass}`}
                   >
                     NAQI {stop.naqi}
                   </span>
                 </div>
 
                 <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
-                  <span className="line-clamp-2 text-slate-300">
+                  <span className="line-clamp-2 text-ink-muted">
                     {stop.guidance}
                   </span>
                   {stop.mask_needed && (
-                    <span className="shrink-0 rounded-md border border-amber-400/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                    <span className="status-badge-poor shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold">
                       N95
                     </span>
                   )}

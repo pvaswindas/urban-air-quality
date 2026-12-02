@@ -128,17 +128,17 @@ export function ExposureMemoryCard({
   return (
     <section
       aria-labelledby="exposure-memory-heading"
-      className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
+      className="rounded-3xl border border-line bg-card p-5 sm:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2
             id="exposure-memory-heading"
-            className="text-base font-bold text-white sm:text-lg"
+            className="font-display text-base font-bold text-ink sm:text-lg"
           >
             Daily check-in &amp; 7-day exposure
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-ink-muted">
             Log today&apos;s outdoor time and symptoms to adapt your routine
           </p>
         </div>
@@ -146,8 +146,8 @@ export function ExposureMemoryCard({
         <span
           className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
             isAuthenticated
-              ? 'border-sky-400/30 bg-sky-500/15 text-sky-200'
-              : 'border-white/15 bg-white/5 text-slate-300'
+              ? 'border-accent/35 bg-accent/15 text-accent-text'
+              : 'border-line bg-elevated text-ink-muted'
           }`}
         >
           {isAuthenticated ? 'Synced to your account' : 'Saved on this device'}
@@ -159,16 +159,16 @@ export function ExposureMemoryCard({
           onSubmit={(e) => void handleSubmit(e)}
           className="space-y-4 lg:col-span-7"
         >
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-            <span className="rounded-lg border border-white/10 bg-slate-900/60 px-2.5 py-1">
-              City: <strong className="text-white">{conditions.location.name}</strong>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+            <span className="rounded-lg border border-line bg-elevated px-2.5 py-1">
+              City: <strong className="text-ink">{conditions.location.name}</strong>
             </span>
-            <span className="rounded-lg border border-white/10 bg-slate-900/60 px-2.5 py-1">
-              NAQI: <strong className="text-white">{conditions.naqi.index}</strong>
+            <span className="rounded-lg border border-line bg-elevated px-2.5 py-1">
+              NAQI: <strong className="text-ink">{conditions.naqi.index}</strong>
             </span>
-            <span className="rounded-lg border border-white/10 bg-slate-900/60 px-2.5 py-1">
+            <span className="rounded-lg border border-line bg-elevated px-2.5 py-1">
               PM2.5:{' '}
-              <strong className="text-white">
+              <strong className="text-ink">
                 {conditions.pollutants.pm2_5 ?? 0} µg/m³
               </strong>
             </span>
@@ -178,11 +178,11 @@ export function ExposureMemoryCard({
             <div className="flex items-center justify-between text-xs">
               <label
                 htmlFor="outdoor-minutes-slider"
-                className="font-medium text-slate-300"
+                className="font-medium text-ink-muted"
               >
                 Outdoor time today
               </label>
-              <span className="font-mono font-semibold text-teal-300">
+              <span className="font-mono font-semibold text-accent-text">
                 {outdoorMinutes} min
               </span>
             </div>
@@ -192,10 +192,10 @@ export function ExposureMemoryCard({
                   key={mins}
                   type="button"
                   onClick={() => setOutdoorMinutes(mins)}
-                  className={`rounded-full border px-2.5 py-0.5 text-xs ${
+                  className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
                     outdoorMinutes === mins
-                      ? 'border-teal-400 bg-teal-400/20 text-teal-200'
-                      : 'border-white/10 text-slate-300 hover:border-white/25'
+                      ? 'border-accent bg-accent/15 text-accent-text'
+                      : 'border-line bg-elevated text-ink-muted hover:text-ink'
                   }`}
                 >
                   {mins}m
@@ -209,23 +209,23 @@ export function ExposureMemoryCard({
                 step={5}
                 value={Math.min(240, outdoorMinutes)}
                 onChange={(e) => setOutdoorMinutes(Number(e.target.value))}
-                className="min-w-[120px] flex-1 accent-teal-400"
+                className="min-w-[120px] flex-1 accent-[var(--accent-bg)]"
               />
             </div>
           </div>
 
-          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-200">
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
             <input
               type="checkbox"
               checked={woreN95}
               onChange={(e) => setWoreN95(e.target.checked)}
-              className="h-4 w-4 rounded border-white/20 bg-slate-950 text-teal-400"
+              className="h-4 w-4 rounded border-line bg-surface accent-[var(--accent-bg)]"
             />
             Wore a fitted N95 / FFP2 mask outdoors today
           </label>
 
           <div>
-            <span className="block text-xs font-medium text-slate-300">
+            <span className="block text-xs font-medium text-ink-muted">
               Any symptoms today?
             </span>
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -239,8 +239,8 @@ export function ExposureMemoryCard({
                     aria-pressed={active}
                     className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                       active
-                        ? 'border-teal-400 bg-teal-400/20 text-teal-200'
-                        : 'border-white/10 bg-white/5 text-slate-300 hover:border-white/25'
+                        ? 'border-accent bg-accent/15 text-accent-text'
+                        : 'border-line bg-elevated text-ink-muted hover:text-ink'
                     }`}
                   >
                     {opt.label}
@@ -254,50 +254,50 @@ export function ExposureMemoryCard({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-lg bg-teal-400 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-teal-300 disabled:opacity-50"
+              className="rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-accent-ink transition hover:opacity-90 disabled:opacity-50"
             >
               {isSubmitting ? 'Saving...' : 'Save daily check-in'}
             </button>
             {statusMessage !== '' && (
-              <span className="text-xs text-emerald-300">{statusMessage}</span>
+              <span className="text-xs text-emerald-500">{statusMessage}</span>
             )}
             {errorMessage !== '' && (
-              <span className="text-xs text-rose-400">{errorMessage}</span>
+              <span className="text-xs text-rose-500">{errorMessage}</span>
             )}
           </div>
         </form>
 
-        <div className="flex flex-col justify-between rounded-xl border border-white/10 bg-slate-900/60 p-4 lg:col-span-5">
+        <div className="flex flex-col justify-between rounded-2xl border border-line bg-elevated/60 p-4 lg:col-span-5">
           <div>
-            <h3 className="text-sm font-semibold text-white">
+            <h3 className="text-sm font-semibold text-ink">
               7-day exposure summary
             </h3>
 
             {summary !== null && summary.days_logged > 0 ? (
               <>
                 <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-lg border border-white/10 bg-slate-950/60 p-2">
-                    <dt className="text-[10px] text-slate-400">Avg NAQI</dt>
-                    <dd className="mt-0.5 text-base font-bold text-white">
+                  <div className="rounded-xl border border-line bg-card p-2">
+                    <dt className="text-[10px] text-ink-muted">Avg NAQI</dt>
+                    <dd className="mt-0.5 text-base font-bold text-ink">
                       {summary.avg_naqi ?? '—'}
                     </dd>
                   </div>
-                  <div className="rounded-lg border border-white/10 bg-slate-950/60 p-2">
-                    <dt className="text-[10px] text-slate-400">Mask rate</dt>
-                    <dd className="mt-0.5 text-base font-bold text-teal-300">
+                  <div className="rounded-xl border border-line bg-card p-2">
+                    <dt className="text-[10px] text-ink-muted">Mask rate</dt>
+                    <dd className="mt-0.5 text-base font-bold text-accent-text">
                       {summary.mask_adherence_pct}%
                     </dd>
                   </div>
-                  <div className="rounded-lg border border-white/10 bg-slate-950/60 p-2">
-                    <dt className="text-[10px] text-slate-400">Severe days</dt>
-                    <dd className="mt-0.5 text-base font-bold text-rose-300">
+                  <div className="rounded-xl border border-line bg-card p-2">
+                    <dt className="text-[10px] text-ink-muted">Severe days</dt>
+                    <dd className="mt-0.5 text-base font-bold text-rose-500">
                       {summary.severe_days}
                     </dd>
                   </div>
                 </dl>
 
                 <div className="mt-4">
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-ink-muted">
                     Logged days ({summary.days_logged}/7)
                   </p>
                   <div className="mt-2 flex h-16 items-end gap-2">
@@ -318,7 +318,7 @@ export function ExposureMemoryCard({
                               style={{ height: `${heightPct}%` }}
                             />
                           </div>
-                          <span className="font-mono text-[10px] text-slate-400">
+                          <span className="font-mono text-[10px] text-ink-muted">
                             {rec.date_key.slice(5)}
                           </span>
                         </div>
@@ -328,7 +328,7 @@ export function ExposureMemoryCard({
                 </div>
               </>
             ) : (
-              <p className="mt-3 text-xs leading-relaxed text-slate-400">
+              <p className="mt-3 text-xs leading-relaxed text-ink-muted">
                 No check-ins logged in the past 7 days yet. Save today&apos;s
                 exposure on the left to start tracking your personal trend.
               </p>
@@ -336,7 +336,7 @@ export function ExposureMemoryCard({
           </div>
 
           {summary !== null && summary.recent_symptoms.length > 0 && (
-            <div className="mt-3 rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            <div className="status-badge-moderate mt-3 rounded-xl border px-3 py-2 text-xs">
               Recent symptoms:{' '}
               <span className="font-medium">
                 {summary.recent_symptoms.map(formatSymptomLabel).join(', ')}

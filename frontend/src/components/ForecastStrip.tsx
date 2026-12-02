@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDisplayPreferences } from '../lib/preferences';
 import { format12HourRange, format12HourTime } from '../lib/time';
 import type { HourlyWindow } from '../types/conditions';
 
@@ -15,6 +16,7 @@ const WHO_THRESHOLD = 15;
 export function ForecastStrip({
   hourlyWindow,
 }: ForecastStripProps): JSX.Element {
+  const { formatTemp } = useDisplayPreferences();
   const points = hourlyWindow.hourly_pm25_24h;
   const best = hourlyWindow.best_outdoor_window;
   const worst = hourlyWindow.worst_smog_window;
@@ -24,15 +26,15 @@ export function ForecastStrip({
     return (
       <section
         aria-labelledby="forecast-heading"
-        className="rounded-2xl border border-white/10 bg-white/5 p-5 backdrop-blur-md"
+        className="rounded-3xl border border-line bg-card p-5"
       >
         <h2
           id="forecast-heading"
-          className="text-base font-semibold text-white"
+          className="font-display text-base font-semibold text-ink"
         >
           24-hour PM2.5 forecast
         </h2>
-        <p className="mt-2 text-sm text-slate-400">
+        <p className="mt-2 text-sm text-ink-muted">
           Hourly PM2.5 forecast data is temporarily unavailable.
         </p>
       </section>
@@ -59,35 +61,35 @@ export function ForecastStrip({
   return (
     <section
       aria-labelledby="forecast-heading"
-      className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
+      className="rounded-3xl border border-line bg-card p-5 sm:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2
             id="forecast-heading"
-            className="text-base font-semibold text-white sm:text-lg"
+            className="font-display text-base font-semibold text-ink sm:text-lg"
           >
             24-hour PM2.5 forecast
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-ink-muted">
             Hover or tap any bar to inspect hourly PM2.5 and temperature
           </p>
         </div>
 
-        <div className="rounded-lg border border-white/10 bg-slate-900/80 px-3 py-1.5 text-xs text-slate-200">
+        <div className="rounded-lg border border-line bg-elevated px-3 py-1.5 text-xs text-ink">
           {activePoint !== null ? (
             <span>
-              <strong className="text-teal-300">
+              <strong className="text-accent-text">
                 {format12HourTime(activePoint.time)}
               </strong>
               {' · '}
               {activePoint.pm2_5} µg/m³
               {activePoint.temp_c !== null
-                ? ` · ${activePoint.temp_c}°C`
+                ? ` · ${formatTemp(activePoint.temp_c)}`
                 : ''}
             </span>
           ) : (
-            <span className="text-slate-400">
+            <span className="text-ink-muted">
               WHO 24h guideline: {WHO_THRESHOLD} µg/m³
             </span>
           )}
@@ -96,19 +98,15 @@ export function ForecastStrip({
 
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
         {best !== null && (
-          <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
-            <span className="font-semibold text-emerald-300">
-              Best outdoor window:
-            </span>{' '}
+          <div className="status-badge-good rounded-xl border px-3 py-2 text-xs">
+            <span className="font-semibold">Best outdoor window:</span>{' '}
             {format12HourRange(best.start_time, best.end_time)}{' '}
             (~{best.avg_pm25} µg/m³)
           </div>
         )}
         {worst !== null && (
-          <div className="rounded-xl border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-            <span className="font-semibold text-rose-300">
-              Worst smog window:
-            </span>{' '}
+          <div className="status-badge-verypoor rounded-xl border px-3 py-2 text-xs">
+            <span className="font-semibold">Worst smog window:</span>{' '}
             {format12HourRange(worst.start_time, worst.end_time)}{' '}
             (~{worst.avg_pm25} µg/m³)
           </div>
@@ -128,14 +126,14 @@ export function ForecastStrip({
             y1={whoY}
             x2={chartWidth}
             y2={whoY}
-            stroke="rgba(45, 212, 191, 0.55)"
+            stroke="rgba(16, 185, 129, 0.55)"
             strokeDasharray="4 4"
             strokeWidth={1.2}
           />
           <text
             x={4}
             y={Math.max(12, whoY - 4)}
-            className="fill-teal-300 text-[10px]"
+            className="fill-emerald-500 text-[10px] font-medium"
           >
             WHO {WHO_THRESHOLD} µg/m³
           </text>
@@ -185,7 +183,7 @@ export function ForecastStrip({
                     x={x + barWidth / 2}
                     y={chartHeight + 16}
                     textAnchor="middle"
-                    className="fill-slate-400 text-[10px]"
+                    className="fill-current text-[10px] text-ink-muted"
                   >
                     {format12HourTime(pt.time)}
                   </text>
