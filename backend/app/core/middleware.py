@@ -20,11 +20,14 @@ _CSP_POLICY = (
     # Hash allows only the blocking zero-flash theme bootstrap script in index.html.
     "script-src 'self' 'sha256-/bV3fGIACz3SfYTedwzgnCuVM1eUWRRtiDTjx6tFRDc=' "
     "https://apis.google.com https://*.firebaseapp.com; "
+    "worker-src 'self' blob:; "
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
     "font-src 'self' https://fonts.gstatic.com data:; "
-    "img-src 'self' https://lh3.googleusercontent.com https://www.google.com data:; "
+    "img-src 'self' https://lh3.googleusercontent.com https://www.google.com "
+    "https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com data: blob:; "
     "connect-src 'self' https://*.googleapis.com https://*.firebaseapp.com "
-    "https://apis.google.com https://accounts.google.com https://www.google.com; "
+    "https://apis.google.com https://accounts.google.com https://www.google.com "
+    "https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com; "
     "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; "
     "frame-ancestors 'none'; "
     "object-src 'none'; "
@@ -62,6 +65,7 @@ def _resolve_rate_limit_bucket(
         or path.startswith("/api/v1/memory")
         or path.startswith("/api/v1/account")
         or path.startswith("/api/v1/locations")
+        or path.startswith("/api/v1/map")
     ):
         return "default", settings.rate_limit_default_per_min
     return None
