@@ -23,6 +23,18 @@ export interface UserProfile {
   language: LanguageType;
 }
 
+/** Supported top-level routes / views in VayuSaathi. */
+export type AppView =
+  | 'today'
+  | 'plan'
+  | 'places'
+  | 'household'
+  | 'profile'
+  | 'privacy'
+  | 'terms'
+  | 'contact'
+  | 'not_found';
+
 /** Active 3-mode location target: Live Location, Saved Place, or Explore Mode. */
 export type LocationTarget =
   | {
