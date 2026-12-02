@@ -34,26 +34,26 @@ function getVerdict(naqiIndex: number): {
     return {
       label: 'Go outdoors',
       detail: 'Air quality is acceptable for most outdoor activities.',
-      badgeClass: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300',
+      badgeClass: 'status-badge-good',
     };
   }
   if (naqiIndex <= 200) {
     return {
       label: 'Use caution',
       detail: 'Prefer the best outdoor window and shorten intense exertion.',
-      badgeClass: 'border-amber-400/40 bg-amber-500/15 text-amber-300',
+      badgeClass: 'status-badge-moderate',
     };
   }
   return {
     label: 'Stay indoors',
     detail: 'High particulate load. Keep windows sealed and wear N95 outside.',
-    badgeClass: 'border-rose-400/40 bg-rose-500/15 text-rose-300',
+    badgeClass: 'status-badge-verypoor',
   };
 }
 
 /**
- * Instant action verdict card for the right Hero bento column, showing
- * Go/Caution/Stay Indoors verdict, mask tier, weather stats, and ventilation.
+ * Instant action verdict card showing Go/Caution/Stay Indoors verdict,
+ * mask tier, weather stats, and ventilation guidance.
  */
 export function VerdictCard({
   naqi,
@@ -63,7 +63,7 @@ export function VerdictCard({
   const verdict = getVerdict(naqi.index);
 
   return (
-    <div className="surface-card flex h-full flex-col justify-between rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6">
+    <div className="surface-card flex h-full flex-col justify-between rounded-3xl border border-line bg-card p-5 sm:p-6">
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span
@@ -71,48 +71,48 @@ export function VerdictCard({
           >
             {verdict.label}
           </span>
-          <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-slate-200">
+          <span className="rounded-full border border-line bg-elevated px-3 py-1 text-xs font-medium text-ink">
             {MASK_LABELS[safety.mask_tier]}
           </span>
         </div>
 
-        <p className="mt-3.5 text-sm leading-relaxed text-slate-200">
+        <p className="mt-3.5 text-sm leading-relaxed text-ink">
           {verdict.detail}
         </p>
 
         <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <div className="rounded-2xl border border-white/[0.08] bg-slate-950/50 p-3">
-            <dt className="text-[11px] text-slate-400">Temp</dt>
-            <dd className="tabular-nums mt-0.5 text-base font-bold text-white">
+          <div className="rounded-2xl border border-line bg-elevated/70 p-3">
+            <dt className="text-[11px] text-ink-muted">Temp</dt>
+            <dd className="tabular-nums mt-0.5 font-display text-base font-bold text-ink">
               {weather.temp_c}°C
             </dd>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-slate-950/50 p-3">
-            <dt className="text-[11px] text-slate-400">Feels like</dt>
-            <dd className="tabular-nums mt-0.5 text-base font-bold text-white">
+          <div className="rounded-2xl border border-line bg-elevated/70 p-3">
+            <dt className="text-[11px] text-ink-muted">Feels like</dt>
+            <dd className="tabular-nums mt-0.5 font-display text-base font-bold text-ink">
               {weather.feels_like_c}°C
             </dd>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-slate-950/50 p-3">
-            <dt className="text-[11px] text-slate-400">Humidity</dt>
-            <dd className="tabular-nums mt-0.5 text-base font-bold text-white">
+          <div className="rounded-2xl border border-line bg-elevated/70 p-3">
+            <dt className="text-[11px] text-ink-muted">Humidity</dt>
+            <dd className="tabular-nums mt-0.5 font-display text-base font-bold text-ink">
               {weather.humidity_pct}%
             </dd>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-slate-950/50 p-3">
-            <dt className="text-[11px] text-slate-400">Wind</dt>
-            <dd className="tabular-nums mt-0.5 text-base font-bold text-white">
+          <div className="rounded-2xl border border-line bg-elevated/70 p-3">
+            <dt className="text-[11px] text-ink-muted">Wind</dt>
+            <dd className="tabular-nums mt-0.5 font-display text-base font-bold text-ink">
               {weather.wind_kph} km/h
             </dd>
           </div>
         </dl>
       </div>
 
-      <div className="mt-4 rounded-2xl border border-white/[0.08] bg-slate-950/50 p-3.5">
-        <p className="text-xs font-semibold text-teal-300">
+      <div className="mt-4 rounded-2xl border border-line bg-elevated/70 p-3.5">
+        <p className="text-xs font-semibold text-accent-text">
           Ventilation window
         </p>
-        <p className="mt-1 text-xs leading-relaxed text-slate-300">
+        <p className="mt-1 text-xs leading-relaxed text-ink-muted">
           {safety.ventilation_window.includes(' to ')
             ? `Open windows briefly between ${format12HourRange(
                 safety.ventilation_window.split(' to ')[0],
@@ -141,24 +141,24 @@ export function ColdCoBanner({
     <section
       role="alert"
       aria-label="Cold wave and carbon monoxide safety warning"
-      className="rounded-2xl border-2 border-rose-500/70 bg-gradient-to-r from-rose-950/90 via-slate-900/95 to-sky-950/90 p-4 text-rose-100 shadow-lg shadow-rose-950/40 sm:p-5"
+      className="status-badge-verypoor rounded-2xl border-2 p-4 shadow-sm sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="inline-flex h-2.5 w-2.5 animate-pulse rounded-full bg-rose-400" />
+          <span className="inline-flex h-2.5 w-2.5 animate-pulse rounded-full bg-rose-500" />
           <span className="rounded-full bg-rose-600 px-3 py-0.5 text-xs font-bold uppercase tracking-wide text-white">
             {safety.cold_alert === 'severe_cold'
               ? 'Severe cold & CO hazard'
               : 'Cold wave & CO heating alert'}
           </span>
         </div>
-        <span className="text-xs font-medium text-sky-200">
+        <span className="text-xs font-semibold text-ink">
           Temp {weather.temp_c}°C · Feels like {weather.feels_like_c}°C
         </span>
       </div>
 
       {safety.co_safety_notes.length > 0 && (
-        <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-rose-100">
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink">
           {safety.co_safety_notes.map((note) => (
             <li key={note}>{note}</li>
           ))}
@@ -174,19 +174,19 @@ const ALERT_BADGE_META: Record<
 > = {
   safe: {
     label: 'Safe',
-    style: 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200',
+    style: 'status-badge-good',
   },
   caution: {
     label: 'Use caution',
-    style: 'border-amber-400/35 bg-amber-500/15 text-amber-200',
+    style: 'status-badge-moderate',
   },
   mask_needed: {
     label: 'Mask needed',
-    style: 'border-orange-400/40 bg-orange-500/15 text-orange-200',
+    style: 'status-badge-poor',
   },
   stay_indoors: {
     label: 'Stay indoors',
-    style: 'border-rose-400/40 bg-rose-500/20 text-rose-200',
+    style: 'status-badge-verypoor',
   },
 };
 
@@ -208,11 +208,11 @@ export function HouseholdShield({
   return (
     <section
       aria-labelledby="household-protection-heading"
-      className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
+      className="surface-card rounded-3xl border border-line bg-card p-5 sm:p-6"
     >
       <h2
         id="household-protection-heading"
-        className="text-base font-semibold text-white"
+        className="font-display text-base font-semibold text-ink"
       >
         Household protection
       </h2>
@@ -222,10 +222,10 @@ export function HouseholdShield({
           return (
             <div
               key={`${alert.member_name}-${alert.relationship}`}
-              className="min-w-[230px] shrink-0 rounded-2xl border border-white/[0.08] bg-slate-950/50 p-3.5 sm:min-w-0 sm:shrink"
+              className="min-w-[230px] shrink-0 rounded-2xl border border-line bg-elevated/60 p-3.5 sm:min-w-0 sm:shrink"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-white">
+                <span className="font-display text-sm font-semibold text-ink">
                   {alert.member_name}
                 </span>
                 <span
@@ -234,7 +234,7 @@ export function HouseholdShield({
                   {meta.label}
                 </span>
               </div>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+              <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
                 {alert.guidance}
               </p>
             </div>

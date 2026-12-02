@@ -28,26 +28,22 @@ const ACTIVITIES: ReadonlyArray<{
 function getVerdictStyles(verdict: VerdictLevelType): {
   badge: string;
   badgeText: string;
-  border: string;
 } {
   switch (verdict) {
     case 'go':
       return {
-        badge: 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200',
+        badge: 'status-badge-good',
         badgeText: 'Go',
-        border: 'border-emerald-400/25 bg-emerald-950/25',
       };
     case 'modify':
       return {
-        badge: 'border-amber-400/40 bg-amber-500/20 text-amber-200',
+        badge: 'status-badge-moderate',
         badgeText: 'Modify',
-        border: 'border-amber-400/25 bg-amber-950/25',
       };
     case 'skip':
       return {
-        badge: 'border-rose-400/40 bg-rose-500/20 text-rose-200',
+        badge: 'status-badge-verypoor',
         badgeText: 'Skip',
-        border: 'border-rose-400/25 bg-rose-950/25',
       };
   }
 }
@@ -102,24 +98,24 @@ export function QuickVerdictCard({
   return (
     <section
       aria-labelledby="quick-verdict-heading"
-      className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
+      className="surface-card rounded-3xl border border-line bg-card p-5 sm:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2
             id="quick-verdict-heading"
-            className="text-base font-bold text-white"
+            className="font-display text-base font-bold text-ink"
           >
             Should I do this now?
           </h2>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-ink-muted">
             Tap an activity for an instant safety check tailored to your home
             and family.
           </p>
         </div>
       </div>
 
-      <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
+      <div className="mt-4 flex gap-2 overflow-x-auto pb-1 no-scrollbar">
         {ACTIVITIES.map((item) => {
           const active = selectedActivity === item.id;
           return (
@@ -128,10 +124,10 @@ export function QuickVerdictCard({
               type="button"
               onClick={() => void handleSelect(item.id)}
               aria-pressed={active}
-              className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
+              className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
                 active
-                  ? 'border-teal-400/50 bg-teal-400 text-slate-950'
-                  : 'border-white/10 bg-white/[0.04] text-slate-200 hover:border-white/25 hover:bg-white/10'
+                  ? 'border-accent bg-accent text-accent-ink'
+                  : 'border-line bg-elevated/70 text-ink hover:border-accent/50 hover:bg-elevated'
               }`}
             >
               {item.label}
@@ -143,22 +139,22 @@ export function QuickVerdictCard({
       {isLoading && (
         <div
           aria-label="Checking activity safety"
-          className="skeleton-shimmer mt-4 h-24 rounded-2xl border border-white/10"
+          className="skeleton-shimmer mt-4 h-24 rounded-2xl border border-line"
         />
       )}
 
       {!isLoading && errorMessage !== '' && (
-        <p role="alert" className="mt-3 text-xs text-rose-300">
+        <p role="alert" className="mt-3 text-xs text-rose-500">
           {errorMessage}
         </p>
       )}
 
       {!isLoading && verdict !== null && styles !== null && (
-        <div
-          className={`mt-4 rounded-2xl border p-4 transition-colors duration-200 ${styles.border}`}
-        >
+        <div className="mt-4 rounded-2xl border border-line bg-elevated/60 p-4 transition-colors duration-200">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-white">{verdict.headline}</h3>
+            <h3 className="font-display text-sm font-bold text-ink">
+              {verdict.headline}
+            </h3>
             <span
               className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${styles.badge}`}
             >
@@ -166,19 +162,19 @@ export function QuickVerdictCard({
             </span>
           </div>
 
-          <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
+          <p className="mt-1.5 text-xs leading-relaxed text-ink">
             {verdict.reason}
           </p>
 
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-white/[0.08] pt-2.5 text-xs">
-            <span className="text-slate-200">
-              <strong className="font-semibold text-teal-300">Tip:</strong>{' '}
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line pt-2.5 text-xs">
+            <span className="text-ink">
+              <strong className="font-semibold text-accent-text">Tip:</strong>{' '}
               {verdict.gear_tip}
             </span>
             {verdict.best_window !== null && (
-              <span className="tabular-nums text-slate-400">
+              <span className="tabular-nums text-ink-muted">
                 Cleaner window:{' '}
-                <strong className="font-medium text-slate-200">
+                <strong className="font-medium text-ink">
                   {verdict.best_window}
                 </strong>
               </span>
