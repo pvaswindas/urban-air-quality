@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from './components/AppShell';
 import { AssistantDrawer } from './components/AssistantDrawer';
 import { LocationSwitcherSheet } from './components/LocationSwitcherSheet';
@@ -38,6 +38,7 @@ import type {
   ConditionsResponse,
   LifestyleActivity,
   LocationCandidate,
+  MapStation,
   MemoryResponse,
   PlanDayType,
   PlanRequest,
@@ -58,6 +59,12 @@ import { PrivacyView } from './views/PrivacyView';
 import { ProfileView } from './views/ProfileView';
 import { TermsView } from './views/TermsView';
 import { TodaySkeleton, TodayView } from './views/TodayView';
+
+const AirQualityMapModal = lazy(() =>
+  import('./components/AirQualityMapModal').then((m) => ({
+    default: m.AirQualityMapModal,
+  })),
+);
 
 function parseCurrentView(): AppView {
   const path = window.location.pathname;
@@ -164,6 +171,12 @@ export function App(): JSX.Element {
   const [assistantInitialPrompt, setAssistantInitialPrompt] = useState<
     string | null
   >(null);
+  const [isMapOpen, setIsMapOpen] = useState<boolean>(false);
+  const [mapInitialStations, setMapInitialStations] = useState<MapStation[]>(
+    [],
+  );
+  const [mapSelectedStation, setMapSelectedStation] =
+    useState<MapStation | null>(null);
   const [savedAssistantPlans, setSavedAssistantPlans] = useState<
     SavedAssistantPlan[]
   >([]);
@@ -1083,6 +1096,7 @@ export function App(): JSX.Element {
   const showAssistantFab =
     activeTarget !== null &&
     !isAssistantOpen &&
+    !isMapOpen &&
     !isLocationSearchOpen &&
     !isDrawerOpen &&
     !isPlacesOpen &&
@@ -1162,6 +1176,11 @@ export function App(): JSX.Element {
                     onOpenDayPlan={() => handleSelectView('plan')}
                     onOpenHousehold={() => handleSelectView('household')}
                     onOpenAssistant={handleOpenAssistant}
+                    onOpenFullMap={(initialStations, selectedStation) => {
+                      setMapInitialStations(initialStations);
+                      setMapSelectedStation(selectedStation ?? null);
+                      setIsMapOpen(true);
+                    }}
                     getAuthHeaders={getAuthHeaders}
                   />
                 )}
@@ -1320,6 +1339,24 @@ export function App(): JSX.Element {
           }}
           getAuthHeaders={getAuthHeaders}
         />
+      )}
+
+      {isMapOpen && conditions !== null && (
+        <Suspense fallback={null}>
+          <AirQualityMapModal
+            conditions={conditions}
+            initialStations={mapInitialStations}
+            initialSelectedStation={mapSelectedStation}
+            onClose={() => setIsMapOpen(false)}
+            onRecenterGps={handleUseGeolocation}
+            onAskAssistantAboutArea={(areaName, naqi) => {
+              setIsMapOpen(false);
+              handleOpenAssistant(
+                `What precautions should I take around ${areaName} where CPCB NAQI is ${naqi} right now?`,
+              );
+            }}
+          />
+        </Suspense>
       )}
     </>
   );

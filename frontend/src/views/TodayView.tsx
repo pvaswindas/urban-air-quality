@@ -28,11 +28,13 @@ import {
 } from '../lib/todayBriefing';
 import type {
   ConditionsResponse,
+  MapStation,
   PlanResponse,
   TimelineResponse,
   UserSetup,
 } from '../types/conditions';
 import type { LocationTarget, UserProfile } from '../types/profile';
+import { AirQualityMapCard } from '../components/AirQualityMapCard';
 import { QuickVerdictCard } from '../components/QuickVerdictCard';
 import { ColdCoBanner, HouseholdShield } from '../components/SafetyCards';
 
@@ -50,6 +52,10 @@ interface TodayViewProps {
   onOpenDayPlan: () => void;
   onOpenHousehold: () => void;
   onOpenAssistant: (initialPrompt?: string) => void;
+  onOpenFullMap: (
+    initialStations: MapStation[],
+    selectedStation?: MapStation,
+  ) => void;
   getAuthHeaders: () => Promise<Record<string, string>>;
 }
 
@@ -178,6 +184,7 @@ export function TodayView({
   onOpenDayPlan,
   onOpenHousehold,
   onOpenAssistant,
+  onOpenFullMap,
   getAuthHeaders,
 }: TodayViewProps): JSX.Element {
   const { formatTemp, airScale } = useDisplayPreferences();
@@ -695,7 +702,7 @@ export function TodayView({
                 {isWinterChill ? 'WINTER CHILL' : 'COMFORT'}
               </p>
               <p className="tabular-nums mt-1.5 font-display text-2xl font-extrabold text-ink">
-                Feels {conditions.weather.feels_like_c}°C
+                Feels {formatTemp(conditions.weather.feels_like_c)}
               </p>
               <p className="tabular-nums mt-0.5 text-xs font-semibold text-ink-muted">
                 Humidity {conditions.weather.humidity_pct}%
@@ -715,6 +722,12 @@ export function TodayView({
           </p>
         </article>
       </section>
+
+      {/* 4. Lazy-Loaded Air Quality Map Preview Card */}
+      <AirQualityMapCard
+        conditions={conditions}
+        onOpenFullMap={onOpenFullMap}
+      />
 
       <ColdCoBanner
         safety={conditions.safety}
