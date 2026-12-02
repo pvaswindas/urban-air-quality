@@ -42,15 +42,14 @@ async function completeOnboardingViaGuest(
   page: Page,
   cityQuery = 'Pune',
 ): Promise<void> {
-  const startSetupBtn = page.getByRole('button', { name: 'Start your setup' }).first();
+  const startSetupBtn = page
+    .getByRole('button', { name: 'Start your setup' })
+    .first();
   if (await startSetupBtn.isVisible({ timeout: 2_500 }).catch(() => false)) {
     await startSetupBtn.click();
   }
-  const guestBtn = page.getByRole('button', { name: 'Continue as Guest' });
-  if (await guestBtn.isVisible({ timeout: 2_500 }).catch(() => false)) {
-    await guestBtn.click();
-    const searchInput = page.locator('#welcome-location-search');
-    await expect(searchInput).toBeVisible({ timeout: 5_000 });
+  const searchInput = page.locator('#welcome-location-search');
+  if (await searchInput.isVisible({ timeout: 2_500 }).catch(() => false)) {
     await searchInput.fill(cityQuery);
     const option = page
       .locator('[role="listbox"] [role="option"] button')
@@ -58,9 +57,11 @@ async function completeOnboardingViaGuest(
       .first();
     await expect(option).toBeVisible({ timeout: 10_000 });
     await option.click();
-    const skipBtn = page.getByRole('button', { name: 'Skip for now' });
-    await expect(skipBtn).toBeVisible({ timeout: 5_000 });
-    await skipBtn.click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page
+      .getByRole('button', { name: 'Finish & Open Dashboard' })
+      .click();
   }
 }
 
@@ -799,10 +800,10 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await startSetupBtn.click();
 
     await expect(
-      page.getByRole('button', { name: 'Continue with Google' }),
+      page.getByRole('button', { name: /Use My Live Location \(GPS\)/i }),
     ).toBeVisible({ timeout: 10_000 });
     await expect(
-      page.getByRole('button', { name: 'Continue as Guest' }),
+      page.getByRole('button', { name: 'Skip to Guest Mode' }),
     ).toBeVisible();
 
     await page.waitForTimeout(800);
@@ -815,14 +816,13 @@ test.describe('VayuSaathi live E2E journeys', () => {
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
 
     const bodyText = await page.locator('body').innerText();
-    expect(bodyText).not.toContain('Delhi');
     expect(bodyText).not.toContain('Bearer');
     expect(bodyText).not.toContain('Firestore');
 
     assertNoErrors(monitors);
   });
 
-  test('14. Guest -> live autocomplete -> individual skip flow & reload persistence', async ({
+  test('14. Guest -> live autocomplete -> 3-step onboarding & reload persistence', async ({
     page,
   }) => {
     const monitors = attachMonitors(page);
@@ -830,22 +830,19 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await page.goto('/');
 
     await page.getByRole('button', { name: 'Start your setup' }).first().click();
-    await page.getByRole('button', { name: 'Continue as Guest' }).click();
     await expect(
-      page.getByText(
-        /Your exact area lets us check the nearest air sensor and local wind/i,
-      ),
+      page.getByRole('heading', { name: 'Where should we check air first?' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Allow live location' }),
+      page.getByRole('button', { name: /Use My Live Location \(GPS\)/i }),
     ).toBeVisible();
 
-    const step2Overflow = await page.evaluate(() => ({
+    const step1Overflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
     }));
-    expect(step2Overflow.scrollWidth).toBeLessThanOrEqual(
-      step2Overflow.innerWidth + 1,
+    expect(step1Overflow.scrollWidth).toBeLessThanOrEqual(
+      step1Overflow.innerWidth + 1,
     );
 
     await page.locator('#welcome-location-search').fill('Kochi');
@@ -856,12 +853,17 @@ test.describe('VayuSaathi live E2E journeys', () => {
       .first();
     await expect(kochiOption).toBeVisible({ timeout: 10_000 });
     await kochiOption.click();
+    await page.getByRole('button', { name: 'Continue' }).click();
 
     await expect(
-      page.getByRole('heading', { name: 'Who are you planning for?' }),
+      page.getByRole('heading', { name: 'Who are we looking out for?' }),
     ).toBeVisible();
+    await page.getByRole('button', { name: 'Continue' }).click();
+
     await expect(
-      page.getByText(/Skip anytime and we'll tailor everything just for you/i),
+      page.getByRole('heading', {
+        name: 'Which daily habits should we check?',
+      }),
     ).toBeVisible();
 
     const step3Overflow = await page.evaluate(() => ({
@@ -877,13 +879,15 @@ test.describe('VayuSaathi live E2E journeys', () => {
         res.url().includes('/api/v1/plan') &&
         res.request().method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Skip for now' }).click();
+    await page
+      .getByRole('button', { name: 'Finish & Open Dashboard' })
+      .click();
     const planRes = await planPromise;
     expect(planRes.status()).toBe(200);
 
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
     await expect(
-      page.getByRole('heading', { name: /Kochi/i }),
+      page.getByRole('button', { name: /Kochi/i }).first(),
     ).toBeVisible({ timeout: 15_000 });
 
     const bodyText = await page.locator('body').innerText();
@@ -892,14 +896,14 @@ test.describe('VayuSaathi live E2E journeys', () => {
     expect(bodyText).not.toContain('Firestore');
     expect(bodyText).not.toContain('Local Memory');
 
-    // Reload persistence: Welcome screen should NOT reappear and Kochi stays active.
+    // Reload persistence: Onboarding should NOT reappear and Kochi stays active.
     await page.reload();
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
     await expect(
-      page.getByRole('heading', { name: /Kochi/i }),
+      page.getByRole('button', { name: /Kochi/i }).first(),
     ).toBeVisible({ timeout: 15_000 });
     await expect(
-      page.getByRole('button', { name: 'Continue as Guest' }),
+      page.getByRole('button', { name: 'Skip to Guest Mode' }),
     ).toHaveCount(0);
 
     const dashOverflow = await page.evaluate(() => ({
@@ -913,14 +917,13 @@ test.describe('VayuSaathi live E2E journeys', () => {
     assertNoErrors(monitors);
   });
 
-  test('15. Step 3 adaptive household quick-add saves Home and personalizes dashboard', async ({
+  test('15. Step 3 adaptive household onboarding saves Home, sensitivities, and habits', async ({
     page,
   }) => {
     const monitors = attachMonitors(page);
 
     await page.goto('/');
     await page.getByRole('button', { name: 'Start your setup' }).first().click();
-    await page.getByRole('button', { name: 'Continue as Guest' }).click();
 
     await page.locator('#welcome-location-search').fill('Pune');
     const puneOption = page
@@ -930,12 +933,14 @@ test.describe('VayuSaathi live E2E journeys', () => {
       .first();
     await expect(puneOption).toBeVisible({ timeout: 10_000 });
     await puneOption.click();
+    await page.getByRole('button', { name: 'Continue' }).click();
 
-    await page.getByRole('button', { name: /Family with kids/i }).click();
-    await page.locator('#welcome-member-name').fill('Riya');
-    await page.getByRole('button', { name: 'Asthma', exact: true }).click();
-    await page.getByRole('button', { name: '+ Add member' }).click();
-    await expect(page.getByText(/Riya/)).toBeVisible();
+    await page.getByRole('button', { name: 'Young Child', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Asthma / Breathing', exact: true })
+      .click();
+    await page.getByRole('button', { name: /HEPA Air Purifier/i }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
 
     const setupPromise = page.waitForResponse(
       (res) =>
@@ -953,7 +958,9 @@ test.describe('VayuSaathi live E2E journeys', () => {
         res.request().method() === 'POST',
     );
 
-    await page.getByRole('button', { name: 'Start my assistant' }).click();
+    await page
+      .getByRole('button', { name: 'Finish & Open Dashboard' })
+      .click();
     expect((await setupPromise).status()).toBe(200);
     expect((await placePromise).status()).toBe(200);
     expect((await planPromise).status()).toBe(200);
@@ -965,7 +972,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await expect(
       page
         .locator('section[aria-labelledby="household-protection-heading"]')
-        .getByText('Riya'),
+        .getByText('Child'),
     ).toBeVisible();
 
     const overflow = await page.evaluate(() => ({
@@ -1411,7 +1418,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     assertNoErrors(monitors);
   });
 
-  test('23. Step 17 onboarding 3x2 grid, pets, new home gear, and Park saved place persist across reload', async ({
+  test('23. Step 17 onboarding sensitivities, pets, home gear, and Park saved place persist across reload', async ({
     page,
     isMobile,
   }) => {
@@ -1419,7 +1426,6 @@ test.describe('VayuSaathi live E2E journeys', () => {
 
     await page.goto('/');
     await page.getByRole('button', { name: 'Start your setup' }).first().click();
-    await page.getByRole('button', { name: 'Continue as Guest' }).click();
 
     const searchInput = page.locator('#welcome-location-search');
     await expect(searchInput).toBeVisible({ timeout: 5_000 });
@@ -1430,54 +1436,53 @@ test.describe('VayuSaathi live E2E journeys', () => {
       .first();
     await expect(cityOpt).toBeVisible({ timeout: 10_000 });
     await cityOpt.click();
+    await page.getByRole('button', { name: 'Continue' }).click();
 
-    const householdGroup = page.getByRole('group', {
-      name: 'Household options',
+    const sensGroup = page.getByRole('group', {
+      name: 'Household sensitivities',
     });
-    await expect(householdGroup).toBeVisible({ timeout: 5_000 });
+    await expect(sensGroup).toBeVisible({ timeout: 5_000 });
     for (const label of [
-      'Just me',
-      'With partner',
-      'Family with kids',
-      'With parents / seniors',
-      'Kids & parents (Joint family)',
-      'Roommates / PG / Hostel',
+      'Asthma / Breathing',
+      'Senior (60+)',
+      'Young Child',
+      'Allergies',
+      'Heart Condition',
+      'Dog / Outdoor Pet',
+      'None',
     ]) {
       await expect(
-        householdGroup
-          .getByRole('button')
-          .filter({ hasText: label })
-          .first(),
+        sensGroup.getByRole('button', { name: label, exact: true }),
       ).toBeVisible();
     }
 
-    const petsGroup = page.getByRole('group', { name: 'Pets at home' });
-    for (const petLabel of ['Dogs', 'Cats', 'Birds', 'Other pets']) {
-      await expect(
-        petsGroup.getByRole('button', { name: petLabel, exact: true }),
-      ).toBeVisible();
-    }
-
-    const step3Overflow = await page.evaluate(() => ({
+    const step2Overflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
     }));
-    expect(step3Overflow.scrollWidth).toBeLessThanOrEqual(
-      step3Overflow.innerWidth + 1,
+    expect(step2Overflow.scrollWidth).toBeLessThanOrEqual(
+      step2Overflow.innerWidth + 1,
     );
 
-    await householdGroup
-      .getByRole('button', { name: /Kids & parents \(Joint family\)/i })
+    await sensGroup
+      .getByRole('button', { name: 'Young Child', exact: true })
       .click();
-    await petsGroup.getByRole('button', { name: 'Dogs', exact: true }).click();
-    await petsGroup.getByRole('button', { name: 'Birds', exact: true }).click();
+    await sensGroup
+      .getByRole('button', { name: 'Senior (60+)', exact: true })
+      .click();
+    await sensGroup
+      .getByRole('button', { name: 'Dog / Outdoor Pet', exact: true })
+      .click();
+    await page.getByRole('button', { name: 'Continue' }).click();
 
     const setupRespPromise = page.waitForResponse(
       (res) =>
         res.url().includes('/api/v1/account/setup') &&
         res.request().method() === 'PUT',
     );
-    await page.getByRole('button', { name: 'Start my assistant' }).click();
+    await page
+      .getByRole('button', { name: 'Finish & Open Dashboard' })
+      .click();
     expect((await setupRespPromise).status()).toBe(200);
 
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
@@ -1486,12 +1491,6 @@ test.describe('VayuSaathi live E2E journeys', () => {
     const viewPetsGroup = page.getByRole('group', { name: 'Pets at home' });
     await expect(
       viewPetsGroup.getByRole('button', { name: 'Dog', exact: true }),
-    ).toHaveAttribute('aria-pressed', 'true');
-    await expect(
-      viewPetsGroup.getByRole('button', {
-        name: 'Bird / Small Pet',
-        exact: true,
-      }),
     ).toHaveAttribute('aria-pressed', 'true');
 
     await page
@@ -1927,61 +1926,53 @@ test.describe('VayuSaathi live E2E journeys', () => {
     assertNoErrors(monitors);
   });
 
-  test('26. Desktop onboarding uses wide layout with Father/Mother and 768x880/1024x768 TopBar have no clipping', async ({
+  test('26. Desktop onboarding uses 7/5 live-preview layout and 768x880/1024x768 TopBar have no clipping', async ({
     page,
     isMobile,
   }) => {
     test.skip(isMobile, 'Desktop and 768px tablet layout test');
     const monitors = attachMonitors(page);
 
-    // 1. Desktop (1440x900) onboarding Step 3 uses wide layout and Father/Mother chips.
+    // 1. Desktop (1440x900) onboarding uses 7/5 layout with sticky Live Briefing Preview.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await page.getByRole('button', { name: 'Start your setup' }).first().click();
-    await page.getByRole('button', { name: 'Continue as Guest' }).click();
-    await page.locator('#welcome-location-search').fill('Pune');
-    const puneCandidate = page
-      .locator('[role="listbox"] [role="option"] button')
-      .filter({ hasText: /Pune/i })
-      .first();
-    await expect(puneCandidate).toBeVisible({ timeout: 10_000 });
-    await puneCandidate.click();
+    await expect(
+      page.getByRole('heading', { name: 'How Your Today Briefing Will Look' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Pune', exact: true }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
 
     await expect(
-      page.getByRole('heading', { name: 'Who are you planning for?' }),
+      page.getByRole('heading', { name: 'Who are we looking out for?' }),
     ).toBeVisible();
-    const cardBox = await page
-      .locator('[role="dialog"] > div')
-      .first()
-      .boundingBox();
-    expect(cardBox).not.toBeNull();
-    expect(cardBox!.width).toBeGreaterThan(640);
-
     await page
-      .getByRole('button', { name: /With parents \/ seniors/i })
+      .getByRole('button', { name: 'Senior (60+)', exact: true })
       .click();
-    const relGroup = page.getByRole('group', { name: 'Relationship' });
     await expect(
-      relGroup.getByRole('button', { name: 'Father', exact: true }),
+      page
+        .getByRole('region', { name: 'Live Briefing Preview' })
+        .getByText('Senior (60+)', { exact: true }),
     ).toBeVisible();
-    await expect(
-      relGroup.getByRole('button', { name: 'Mother', exact: true }),
-    ).toBeVisible();
-    await expect(
-      relGroup.getByRole('button', { name: 'Parent', exact: true }),
-    ).toHaveCount(0);
+    await page.getByRole('button', { name: 'Continue' }).click();
 
-    await page.locator('#welcome-member-name').fill('Lakshmi');
-    await relGroup.getByRole('button', { name: 'Mother', exact: true }).click();
-    await page.getByRole('button', { name: '+ Add member' }).click();
-    await expect(page.getByText('Lakshmi (Mother)')).toBeVisible();
+    await expect(
+      page.getByRole('heading', {
+        name: 'Which daily habits should we check?',
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText('Evening Walk / Kids Play · 5:30 PM'),
+    ).toBeVisible();
 
     const finishPlanPromise = page.waitForResponse(
       (res) =>
         res.url().includes('/api/v1/plan') &&
         res.request().method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Start my assistant' }).click();
+    await page
+      .getByRole('button', { name: 'Finish & Open Dashboard' })
+      .click();
     expect((await finishPlanPromise).status()).toBe(200);
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
@@ -2075,7 +2066,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     assertNoErrors(monitors);
   });
 
-  test('28. LandingView 3D showcase, Try live bypass, Partner context, Contact fallback, and logo return', async ({
+  test('28. Phase 5 LandingView briefing preview, 4-card bento, single-row 390px header, Contact, and Try live bypass', async ({
     page,
     isMobile,
   }) => {
@@ -2088,16 +2079,25 @@ test.describe('VayuSaathi live E2E journeys', () => {
       }),
     ).toBeVisible();
     await expect(page.getByTestId('landing-3d-stage')).toBeVisible();
-    await expect(page.getByText('Before you step out')).toBeVisible();
-    await expect(page.getByText('Tailored to your household')).toBeVisible();
-    await expect(page.getByText('Cleanest hours of the day')).toBeVisible();
-    await expect(page.getByText('Ask in plain words').first()).toBeVisible();
+    await expect(page.getByText('395')).toBeVisible();
+    await expect(page.getByText('Very Poor')).toBeVisible();
+    await expect(
+      page.getByText('Built for real Indian households'),
+    ).toBeVisible();
+    await expect(page.getByText('Waking-hour windows')).toBeVisible();
+    await expect(page.getByText('Tailored to your household')).not.toBeVisible();
+    await expect(page.getByText('Tailored to your home')).toBeVisible();
+    await expect(page.getByText('Practical fallbacks')).toBeVisible();
+    await expect(page.getByText('CPCB NAQI & live map')).toBeVisible();
     await expect(
       page.getByRole('heading', { name: 'Check your air in seconds' }),
     ).toBeVisible();
+    await expect(
+      page.getByText('VayuSaathi · Personal environmental health assistant'),
+    ).toBeVisible();
 
     const landingBodyText = await page.locator('main').innerText();
-    expect(landingBodyText).not.toMatch(/Deterministic guardrail|Grounded Gemini|CPCB thresholds|station-level PM2\.5|—/i);
+    expect(landingBodyText).not.toMatch(/4,200\+|Join thousands|Deterministic guardrail|Grounded Gemini/i);
 
     const landingOverflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
@@ -2108,7 +2108,6 @@ test.describe('VayuSaathi live E2E journeys', () => {
     );
 
     if (!isMobile) {
-      // Check tablet (768x880), laptop (1024x768), and desktop (1440x900) widths have zero horizontal overflow.
       for (const vp of [
         { width: 768, height: 880 },
         { width: 1024, height: 768 },
@@ -2128,7 +2127,6 @@ test.describe('VayuSaathi live E2E journeys', () => {
         .getByTestId('landing-3d-stage')
         .boundingBox();
       expect(desktopHeroBox).not.toBeNull();
-      // Ensure hero preview starts comfortably above the fold without a giant empty top void.
       expect(desktopHeroBox!.y).toBeLessThan(320);
 
       await page.mouse.move(
@@ -2160,30 +2158,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
       }),
     ).toBeVisible();
 
-    // Partner clarity in onboarding Step 3.
-    await page
-      .getByRole('button', { name: 'Start your setup' })
-      .first()
-      .click();
-    await page.getByRole('button', { name: 'Continue as Guest' }).click();
-    await page.locator('#welcome-location-search').fill('Pune');
-    const puneOpt = page
-      .locator('[role="listbox"] [role="option"] button')
-      .filter({ hasText: /Pune/i })
-      .first();
-    await expect(puneOpt).toBeVisible({ timeout: 10_000 });
-    await puneOpt.click();
-
-    await expect(
-      page.getByText(/Husband, wife, girlfriend, or boyfriend/i),
-    ).toBeVisible();
-    await page.getByRole('button', { name: /With partner/i }).click();
-    await expect(
-      page.getByText(/Partner:\s*Husband \/ Wife \/ Girlfriend \/ Boyfriend/i),
-    ).toBeVisible();
-
-    // Return via reload to test Try live without setup + logo back to LandingView.
-    await page.goto('/');
+    // Try live without setup bypasses onboarding and opens TodayView.
     await page
       .getByRole('button', { name: 'Try live without setup' })
       .first()
@@ -2199,41 +2174,14 @@ test.describe('VayuSaathi live E2E journeys', () => {
         name: 'Know when the air outside is safe for your family.',
       }),
     ).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Open dashboard' }),
-    ).toBeVisible();
 
     const headerBrand = page.locator('header').getByText('VayuSaathi');
     const openDashboardBtn = page.getByRole('button', {
-      name: 'Open dashboard',
+      name: /Open dashboard|Dashboard/i,
     });
-    let signInBtn = page.getByRole('button', { name: 'Sign in' });
-
-    // Ensure Sign in is also present when testing mobile single-row header alignment
-    // even if Firebase auth is disabled in local/CI env config.
-    let mockedAuthRoute = false;
-    if (!(await signInBtn.isVisible().catch(() => false))) {
-      mockedAuthRoute = true;
-      await page.route('**/api/v1/auth/config', async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            enabled: true,
-            api_key: 'AIzaSyDummyLayoutCheckKey1234567890',
-            auth_domain: 'vayusaathi-test.firebaseapp.com',
-            project_id: 'vayusaathi-test',
-            app_id: '1:1234567890:web:abcdef123456',
-            contact_email: '',
-          }),
-        });
-      });
-      await page.goto('/');
-      await expect(openDashboardBtn).toBeVisible({ timeout: 10_000 });
-      signInBtn = page.getByRole('button', { name: 'Sign in' });
-    }
-
-    await expect(signInBtn).toBeVisible({ timeout: 10_000 });
+    const signInBtn = page.getByRole('button', { name: 'Sign in' });
+    await expect(openDashboardBtn).toBeVisible();
+    await expect(signInBtn).toBeVisible();
 
     const headerViewports = isMobile
       ? [
@@ -2260,12 +2208,9 @@ test.describe('VayuSaathi live E2E journeys', () => {
       expect(openBox).not.toBeNull();
       expect(signInBox).not.toBeNull();
 
-      // Buttons remain on a single horizontal row without vertical stacking or wrapping.
       expect(Math.abs(openBox!.y - signInBox!.y)).toBeLessThanOrEqual(4);
       expect(openBox!.height).toBeLessThanOrEqual(46);
       expect(signInBox!.height).toBeLessThanOrEqual(46);
-
-      // Buttons stay right-aligned relative to the brand mark and do not overlap.
       expect(openBox!.x).toBeGreaterThanOrEqual(
         brandBox!.x + brandBox!.width - 1,
       );
@@ -2279,10 +2224,6 @@ test.describe('VayuSaathi live E2E journeys', () => {
       expect(mobileOverflow.scrollWidth).toBeLessThanOrEqual(
         mobileOverflow.innerWidth + 1,
       );
-    }
-
-    if (mockedAuthRoute) {
-      await page.unroute('**/api/v1/auth/config');
     }
 
     assertNoErrors(monitors);
