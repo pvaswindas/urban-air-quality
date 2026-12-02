@@ -9,7 +9,13 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { sendAssistantChat } from '../lib/api';
 import type {
   ChatTurn,
@@ -45,7 +51,9 @@ interface MessageItem {
 }
 
 /**
- * Grounded conversational assistant modal (desktop) / bottom sheet (mobile).
+ * Grounded conversational assistant overlay:
+ * - Desktop (md+): 400px right-side slide-over drawer.
+ * - Mobile (< md): 85dvh rounded bottom sheet with backdrop scrim.
  */
 export function AssistantDrawer({
   isOpen,
@@ -63,16 +71,17 @@ export function AssistantDrawer({
   onSavePlan,
   onViewDayPlan,
   getAuthHeaders,
-}: AssistantDrawerProps) {
+}: AssistantDrawerProps): JSX.Element | null {
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [locallySavedIds, setLocallySavedIds] = useState<Record<string, boolean>>(
-    {},
-  );
+  const [locallySavedIds, setLocallySavedIds] = useState<
+    Record<string, boolean>
+  >({});
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const lastSubmittedPromptRef = useRef<string | null>(null);
 
   const defaultPrompts = isSoloMode
@@ -175,6 +184,22 @@ export function AssistantDrawer({
       lastSubmittedPromptRef.current = null;
       return;
     }
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
     if (
       initialPrompt &&
       initialPrompt.trim().length >= 2 &&
@@ -196,12 +221,15 @@ export function AssistantDrawer({
     return null;
   }
 
-  const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleFormSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     void submitQuestion(inputText);
   };
 
-  const handleSaveCard = async (msgId: string, plan: SavedAssistantPlan) => {
+  const handleSaveCard = async (
+    msgId: string,
+    plan: SavedAssistantPlan,
+  ): Promise<void> => {
     if (savingId) {
       return;
     }
@@ -223,23 +251,34 @@ export function AssistantDrawer({
       role="dialog"
       aria-modal="true"
       aria-labelledby="assistant-drawer-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/75 backdrop-blur-sm sm:items-center sm:p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm md:items-stretch md:justify-end"
     >
-      <div className="flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-slate-900 shadow-2xl sm:max-h-[84vh] sm:max-w-xl sm:rounded-3xl">
+      <div className="flex h-[85dvh] max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-line bg-card text-ink shadow-2xl md:h-full md:max-h-none md:w-[400px] md:max-w-[400px] md:rounded-none md:rounded-l-3xl md:border-l md:border-t-0">
+        {/* Mobile drag handle */}
+        <div
+          aria-hidden="true"
+          className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-ink-muted/30 md:hidden"
+        />
+
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-teal-500/15 text-teal-300">
+        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-accent/15 text-accent-text">
               <Sparkles aria-hidden="true" className="h-4 w-4" />
             </span>
             <div className="min-w-0">
               <h2
                 id="assistant-drawer-title"
-                className="text-base font-semibold text-slate-100"
+                className="font-display text-base font-bold text-ink"
               >
                 Ask VayuSaathi
               </h2>
-              <p className="truncate text-xs text-slate-400">
+              <p className="truncate text-xs text-ink-muted">
                 {locationLabel} · {dayType === 'weekend' ? 'Weekend' : 'Weekday'}{' '}
                 context
               </p>
@@ -250,7 +289,7 @@ export function AssistantDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close assistant"
-            className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-white/25 hover:text-white"
+            className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-line bg-elevated/70 text-ink-muted transition hover:bg-elevated hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           >
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
@@ -262,8 +301,8 @@ export function AssistantDrawer({
           className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5"
         >
           {messages.length === 0 && !isSending && (
-            <div className="space-y-4 rounded-2xl border border-white/10 bg-slate-950/50 p-4">
-              <p className="text-sm leading-relaxed text-slate-200">
+            <div className="space-y-4 rounded-2xl border border-line bg-elevated/60 p-4">
+              <p className="text-sm leading-relaxed text-ink">
                 Ask how today&apos;s air or tomorrow&apos;s shift affects{' '}
                 {isSoloMode ? 'your routine' : 'your household'}. I can compare
                 time windows and create a saveable adjustment for your Day Plan.
@@ -274,7 +313,7 @@ export function AssistantDrawer({
                     key={chip}
                     type="button"
                     onClick={() => void submitQuestion(chip)}
-                    className="min-h-[36px] rounded-full border border-teal-400/25 bg-teal-500/10 px-3 py-1.5 text-xs font-medium text-teal-200 transition hover:bg-teal-500/20"
+                    className="min-h-[36px] rounded-full border border-line bg-card px-3 py-1.5 text-xs font-medium text-ink transition hover:border-accent/60 hover:bg-accent/10 hover:text-accent-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                   >
                     {chip}
                   </button>
@@ -288,92 +327,110 @@ export function AssistantDrawer({
             if (msg.role === 'user') {
               return (
                 <div key={msg.id} className="flex justify-end">
-                  <div className="max-w-[85%] rounded-2xl rounded-br-md bg-teal-400 px-3.5 py-2.5 text-sm font-medium text-slate-950">
+                  <div className="max-w-[85%] rounded-2xl rounded-br-md bg-accent px-3.5 py-2.5 text-sm font-medium text-accent-ink">
                     {msg.content}
                   </div>
                 </div>
               );
             }
 
-            const plan = msg.suggestedPlan ?? null;
-            const saved = plan ? isPlanAlreadySaved(msg.id, plan) : false;
+            const suggested = msg.suggestedPlan ?? null;
+            const saved = suggested
+              ? isPlanAlreadySaved(msg.id, suggested)
+              : false;
 
             return (
               <div key={msg.id} className="space-y-3">
-                <div className="rounded-2xl rounded-tl-md border border-white/10 bg-slate-950/65 p-4 text-sm leading-relaxed text-slate-100">
+                <div className="rounded-2xl rounded-tl-md border border-line bg-elevated/65 p-4 text-sm leading-relaxed text-ink">
                   <p className="whitespace-pre-line">{msg.content}</p>
                 </div>
 
-                {plan && (
-                  <div className="rounded-2xl border border-teal-400/25 bg-teal-500/[0.06] p-4">
+                {suggested && (
+                  <div className="rounded-2xl border border-accent/35 bg-accent/[0.08] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center rounded-full border border-teal-400/30 bg-teal-500/15 px-2.5 py-0.5 text-xs font-medium text-teal-200">
-                        {plan.day_scope === 'tomorrow' ? 'Tomorrow' : 'Today'}
+                      <span className="inline-flex items-center rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-accent-ink">
+                        {suggested.day_scope === 'tomorrow'
+                          ? 'Tomorrow'
+                          : 'Today'}
                       </span>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                         <span className="inline-flex items-center gap-1">
-                          <Clock aria-hidden="true" className="h-3.5 w-3.5 text-teal-300" />
-                          {plan.time_window}
+                          <Clock
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 text-accent-text"
+                          />
+                          {suggested.time_window}
                         </span>
-                        {plan.member_name && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-slate-200">
-                            <User aria-hidden="true" className="h-3 w-3 text-teal-300" />
-                            {plan.member_name}
+                        {suggested.member_name && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-card px-2 py-0.5 text-ink">
+                            <User
+                              aria-hidden="true"
+                              className="h-3 w-3 text-accent-text"
+                            />
+                            {suggested.member_name}
                           </span>
                         )}
-                        {plan.location_name && (
-                          <span className="inline-flex items-center gap-1 text-slate-400">
+                        {suggested.location_name && (
+                          <span className="inline-flex items-center gap-1 text-ink-muted">
                             <MapPin aria-hidden="true" className="h-3 w-3" />
-                            {plan.location_name}
+                            {suggested.location_name}
                           </span>
                         )}
                       </div>
                     </div>
 
-                    <h3 className="mt-2.5 text-sm font-semibold text-slate-100">
-                      {plan.title}
+                    <h3 className="mt-2.5 font-display text-sm font-semibold text-ink">
+                      {suggested.title}
                     </h3>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-200">
-                      {plan.action}
+                    <p className="mt-1 text-xs leading-relaxed text-ink">
+                      {suggested.action}
                     </p>
 
-                    {plan.trade_off && (
-                      <div className="mt-2.5 rounded-xl border border-amber-400/20 bg-amber-500/[0.07] px-3 py-2 text-xs text-amber-100/90">
-                        <span className="font-semibold text-amber-200">
+                    {suggested.trade_off && (
+                      <div className="mt-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-ink">
+                        <span className="font-semibold text-accent-text">
                           Practical trade-off:{' '}
                         </span>
-                        {plan.trade_off}
+                        {suggested.trade_off}
                       </div>
                     )}
 
-                    <div className="mt-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-300">
-                      <span className="font-semibold text-slate-100">
+                    <div className="mt-2 rounded-xl border border-line bg-card/80 px-3 py-2 text-xs text-ink-muted">
+                      <span className="font-semibold text-ink">
                         Direct health impact:{' '}
                       </span>
-                      {plan.direct_impact}
+                      {suggested.direct_impact}
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         disabled={saved || savingId === msg.id}
-                        onClick={() => void handleSaveCard(msg.id, plan)}
-                        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                        onClick={() => void handleSaveCard(msg.id, suggested)}
+                        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
                           saved
-                            ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
-                            : 'bg-teal-400 text-slate-950 hover:bg-teal-300 disabled:opacity-60'
+                            ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-500'
+                            : 'bg-accent text-accent-ink hover:brightness-105 disabled:opacity-60'
                         }`}
                       >
                         {saved ? (
                           <>
-                            <BookmarkCheck aria-hidden="true" className="h-4 w-4" />
+                            <BookmarkCheck
+                              aria-hidden="true"
+                              className="h-4 w-4"
+                            />
                             <span>Saved</span>
                           </>
                         ) : (
                           <>
-                            <BookmarkPlus aria-hidden="true" className="h-4 w-4" />
+                            <BookmarkPlus
+                              aria-hidden="true"
+                              className="h-4 w-4"
+                            />
                             <span>
-                              {savingId === msg.id ? 'Saving...' : 'Save to Day Plan'}
+                              {savingId === msg.id
+                                ? 'Saving...'
+                                : 'Save to Day Plan'}
                             </span>
                           </>
                         )}
@@ -383,7 +440,7 @@ export function AssistantDrawer({
                         <button
                           type="button"
                           onClick={onViewDayPlan}
-                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-white/15 bg-white/[0.05] px-3 py-2 text-xs font-medium text-slate-100 transition hover:border-teal-400/40 hover:text-teal-200"
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-line bg-card px-3 py-2 text-xs font-medium text-ink transition hover:border-accent/50 hover:text-accent-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                         >
                           <span>View in Day Plan</span>
                           <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
@@ -393,64 +450,71 @@ export function AssistantDrawer({
                   </div>
                 )}
 
-                {isLast && msg.followUps && msg.followUps.length > 0 && !isSending && (
-                  <div className="flex flex-wrap gap-2">
-                    {msg.followUps.map((chip) => (
-                      <button
-                        key={chip}
-                        type="button"
-                        onClick={() => void submitQuestion(chip)}
-                        className="min-h-[34px] rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-slate-200 transition hover:border-teal-400/40 hover:bg-teal-500/10 hover:text-teal-200"
-                      >
-                        {chip}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                {isLast &&
+                  msg.followUps &&
+                  msg.followUps.length > 0 &&
+                  !isSending && (
+                    <div className="flex flex-wrap gap-2">
+                      {msg.followUps.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => void submitQuestion(chip)}
+                          className="min-h-[34px] rounded-full border border-line bg-elevated/70 px-3 py-1 text-xs font-medium text-ink transition hover:border-accent/50 hover:text-accent-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                        >
+                          {chip}
+                        </button>
+                      ))}
+                    </div>
+                  )}
               </div>
             );
           })}
 
           {isSending && (
-            <div className="space-y-2 rounded-2xl border border-white/10 bg-slate-950/60 p-4">
-              <div className="flex items-center gap-2 text-xs font-medium text-teal-300">
-                <Sparkles aria-hidden="true" className="h-3.5 w-3.5 animate-pulse" />
+            <div className="space-y-2 rounded-2xl border border-line bg-elevated/60 p-4">
+              <div className="flex items-center gap-2 text-xs font-medium text-accent-text">
+                <Sparkles
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 animate-pulse"
+                />
                 <span>Checking live air &amp; routine timings...</span>
               </div>
-              <div className="h-3 w-5/6 animate-pulse rounded-full bg-white/10" />
-              <div className="h-3 w-2/3 animate-pulse rounded-full bg-white/10" />
+              <div className="skeleton-shimmer h-3 w-5/6 rounded-full" />
+              <div className="skeleton-shimmer h-3 w-2/3 rounded-full" />
             </div>
           )}
 
           {errorMessage && (
-            <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+            <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-400">
               {errorMessage}
             </div>
           )}
         </div>
 
         {/* Sticky Input Footer */}
-        <div className="border-t border-white/10 bg-slate-900/95 px-4 py-3 sm:px-5">
+        <div className="border-t border-line bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
           <form onSubmit={handleFormSubmit} className="flex items-center gap-2">
             <input
+              ref={inputRef}
               type="text"
               value={inputText}
               onChange={(event) => setInputText(event.target.value)}
               placeholder="Ask a follow-up or adjust a routine..."
               aria-label="Follow-up message"
               disabled={isSending}
-              className="min-h-[44px] min-w-0 flex-1 rounded-2xl border border-white/10 bg-slate-950/75 px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 transition focus:border-teal-400/50 focus:outline-none disabled:opacity-60"
+              className="min-h-[44px] min-w-0 flex-1 rounded-2xl border border-line bg-elevated px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted transition focus:border-accent focus:outline-none disabled:opacity-60"
             />
             <button
               type="submit"
               disabled={isSending || inputText.trim().length < 2}
               aria-label="Send message"
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-2xl bg-teal-400 px-4 text-slate-950 transition hover:bg-teal-300 disabled:opacity-45"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-2xl bg-accent px-4 text-accent-ink transition hover:brightness-105 disabled:opacity-45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
             >
               <Send aria-hidden="true" className="h-4 w-4" />
             </button>
           </form>
-          <p className="mt-2 text-center text-[11px] text-slate-500">
+          <p className="mt-2 text-center text-[11px] text-ink-muted">
             Not medical advice. Guidance reflects local air quality &amp; saved
             routines.
           </p>

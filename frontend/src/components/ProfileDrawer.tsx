@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../lib/auth';
 import {
   HEATING_LABELS,
@@ -6,8 +6,7 @@ import {
   SUGGESTED_ACTIVITIES,
 } from '../lib/profile';
 import type { IndoorHeatingType, PersonaType } from '../types/conditions';
-import type { UserProfile } from '../types/profile';
-import type { AppView } from './DesktopNav';
+import type { AppView, UserProfile } from '../types/profile';
 
 interface ProfileDrawerProps {
   isOpen: boolean;
@@ -39,6 +38,22 @@ export function ProfileDrawer({
   const [draft, setDraft] = useState<UserProfile>(profile);
   const [newCity, setNewCity] = useState<string>('');
   const [newActivity, setNewActivity] = useState<string>('');
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
 
   if (!isOpen) {
     return null;

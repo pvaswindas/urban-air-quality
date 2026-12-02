@@ -175,6 +175,7 @@ export function LocationAutocomplete({
     if (event.key === 'Escape') {
       if (isOpen) {
         event.preventDefault();
+        event.stopPropagation();
         setIsOpen(false);
         setActiveIndex(-1);
       }
@@ -254,7 +255,7 @@ export function LocationAutocomplete({
           autoFocus={autoFocus}
           className={
             inputClassName ??
-            'min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-950/80 px-3.5 py-2.5 pr-9 text-sm text-white placeholder:text-slate-400 focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-400/20 disabled:opacity-50'
+            'min-h-[44px] w-full rounded-xl border border-line bg-elevated px-3.5 py-2.5 pr-9 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50'
           }
         />
         {isSearching && (
@@ -263,7 +264,7 @@ export function LocationAutocomplete({
             className="pointer-events-none absolute inset-y-0 right-3 flex items-center"
           >
             <svg
-              className="h-4 w-4 animate-spin text-teal-400"
+              className="h-4 w-4 animate-spin text-accent-text"
               viewBox="0 0 24 24"
               fill="none"
             >
@@ -289,7 +290,7 @@ export function LocationAutocomplete({
         <ul
           id={listboxId}
           role="listbox"
-          className="absolute z-40 mt-1.5 max-h-60 w-full overflow-y-auto rounded-xl border border-white/15 bg-slate-900/95 p-1 shadow-2xl backdrop-blur-xl"
+          className="absolute z-40 mt-1.5 max-h-60 w-full overflow-y-auto rounded-xl border border-line bg-card/95 p-1 shadow-2xl backdrop-blur-xl"
         >
           {candidates.map((cand, index) => {
             const context = formatCandidateContext(cand);
@@ -307,13 +308,13 @@ export function LocationAutocomplete({
                   onClick={() => selectCandidate(cand)}
                   className={`flex min-h-[44px] w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 rounded-lg px-3 py-2 text-left text-sm transition ${
                     active
-                      ? 'bg-teal-400/20 text-white'
-                      : 'text-slate-200 hover:bg-white/10'
+                      ? 'bg-accent/20 text-ink'
+                      : 'text-ink hover:bg-elevated'
                   }`}
                 >
-                  <span className="font-semibold text-white">{cand.name}</span>
+                  <span className="font-semibold text-ink">{cand.name}</span>
                   {context !== '' && (
-                    <span className="text-xs text-slate-400">{context}</span>
+                    <span className="text-xs text-ink-muted">{context}</span>
                   )}
                 </button>
               </li>
@@ -326,7 +327,7 @@ export function LocationAutocomplete({
         <div
           id={listboxId}
           role="status"
-          className="absolute z-40 mt-1.5 w-full rounded-xl border border-white/15 bg-slate-900/95 px-3.5 py-3 text-xs text-slate-400 shadow-2xl backdrop-blur-xl"
+          className="absolute z-40 mt-1.5 w-full rounded-xl border border-line bg-card/95 px-3.5 py-3 text-xs text-ink-muted shadow-2xl backdrop-blur-xl"
         >
           No matching places found. Try a nearby city or check the spelling.
         </div>
