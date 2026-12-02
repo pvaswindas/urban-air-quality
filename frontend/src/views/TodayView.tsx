@@ -16,6 +16,7 @@ import {
   formatPollutantLabel,
   type MetricLevelTone,
 } from '../lib/plainMetrics';
+import { useDisplayPreferences } from '../lib/preferences';
 import { format12HourRange } from '../lib/time';
 import {
   buildHouseholdContextPill,
@@ -179,6 +180,7 @@ export function TodayView({
   onOpenAssistant,
   getAuthHeaders,
 }: TodayViewProps): JSX.Element {
+  const { formatTemp, airScale } = useDisplayPreferences();
   const [showMetricDetails, setShowMetricDetails] = useState<boolean>(false);
   const [checkedChips, setCheckedChips] = useState<Record<string, boolean>>({});
 
@@ -297,8 +299,15 @@ export function TodayView({
                 data-testid="hero-naqi-score"
                 className="tabular-nums font-display text-5xl font-extrabold tracking-tight text-ink sm:text-6xl"
               >
-                {conditions.naqi.index}
+                {airScale === 'pm25' && pm25Rounded !== null
+                  ? pm25Rounded
+                  : conditions.naqi.index}
               </span>
+              {airScale === 'pm25' && pm25Rounded !== null && (
+                <span className="text-xs font-semibold text-ink-muted">
+                  µg/m³ PM2.5 · NAQI {conditions.naqi.index}
+                </span>
+              )}
               <span
                 data-testid="hero-naqi-band"
                 className={`rounded-full border px-3 py-1 text-xs font-bold ${bandMeta.badgeClass}`}
@@ -352,8 +361,8 @@ export function TodayView({
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-muted">
             <span className="tabular-nums">
-              {conditions.weather.temp_c}°C (feels{' '}
-              {conditions.weather.feels_like_c}°C)
+              {formatTemp(conditions.weather.temp_c)} (feels{' '}
+              {formatTemp(conditions.weather.feels_like_c)})
             </span>
             <span className="tabular-nums">
               Wind {conditions.weather.wind_kph} km/h · Dispersion:{' '}

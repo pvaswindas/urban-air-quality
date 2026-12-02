@@ -25,6 +25,7 @@ import {
 } from './lib/api';
 import { useAuth } from './lib/auth';
 import { distanceKm } from './lib/geo';
+import { useDisplayPreferences } from './lib/preferences';
 import {
   getDefaultProfile,
   loadSavedProfile,
@@ -132,6 +133,7 @@ function resolveDisplayCityName(
  */
 export function App(): JSX.Element {
   const { activeUserId, authReady, getAuthHeaders } = useAuth();
+  const { gpsAutoRefresh, resetDisplayPreferences } = useDisplayPreferences();
   const userId = activeUserId;
   const initialSaved = loadSavedProfile();
 
@@ -614,7 +616,11 @@ export function App(): JSX.Element {
   };
 
   useEffect(() => {
-    if (activeTarget?.kind !== 'live' || !('geolocation' in navigator)) {
+    if (
+      !gpsAutoRefresh ||
+      activeTarget?.kind !== 'live' ||
+      !('geolocation' in navigator)
+    ) {
       return;
     }
     if (lastLiveCoordsRef.current === null) {
@@ -684,6 +690,7 @@ export function App(): JSX.Element {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [
+    gpsAutoRefresh,
     activeTarget?.kind,
     activeTarget?.kind === 'live' ? activeTarget.lat : 0,
     activeTarget?.kind === 'live' ? activeTarget.lon : 0,
@@ -833,6 +840,11 @@ export function App(): JSX.Element {
     setPlan(null);
     setShowLanding(false);
     setShowOnboarding(true);
+  };
+
+  const handleClearLocalData = (): void => {
+    resetDisplayPreferences();
+    handleResetProfile();
   };
 
   const handleOpenLanding = useCallback((): void => {
@@ -1118,10 +1130,15 @@ export function App(): JSX.Element {
           ) : activeView === 'profile' ? (
             <ProfileView
               profile={profile}
+              accountSetup={accountSetup}
+              savedPlaces={savedPlaces}
               isSoloMode={isSoloMode}
               memberCount={members.length}
               onOpenHousehold={() => handleSelectView('household')}
+              onOpenPlaces={() => handleSelectView('places')}
               onOpenProfileDrawer={() => setIsDrawerOpen(true)}
+              onNavigateView={handleSelectView}
+              onClearLocalData={handleClearLocalData}
             />
           ) : isLoading && (plan === null || activeView === 'today') ? (
             <TodaySkeleton />
@@ -1155,6 +1172,7 @@ export function App(): JSX.Element {
                     conditions={conditions}
                     plan={plan}
                     profile={profile}
+                    accountSetup={accountSetup}
                     isSoloMode={isSoloMode}
                     dayType={dayType}
                     isLoading={isLoading}
@@ -1180,6 +1198,7 @@ export function App(): JSX.Element {
                 {activeView === 'places' && (
                   <PlacesView
                     activeTarget={activeTarget}
+                    conditions={conditions}
                     savedPlaces={savedPlaces}
                     timeline={timeline}
                     isTimelineLoading={isTimelineLoading}
@@ -1187,6 +1206,7 @@ export function App(): JSX.Element {
                     onUseGeolocation={handleUseGeolocation}
                     onExploreLocation={handleExploreLocation}
                     onSelectPlace={handleSelectSavedPlace}
+                    onOpenToday={() => handleSelectView('today')}
                     onPlacesChanged={setSavedPlaces}
                   />
                 )}
@@ -1202,7 +1222,7 @@ export function App(): JSX.Element {
                     isSoloMode={isSoloMode}
                     onSavedSetup={handleSetupSaved}
                     onCheckInSuccess={handleCheckInSuccess}
-                    onOpenProfileDrawer={() => setIsDrawerOpen(true)}
+                    onGoToDayPlan={() => handleSelectView('plan')}
                   />
                 )}
               </>
