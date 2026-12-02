@@ -599,3 +599,33 @@ export interface AssistantChatResponse {
   suggested_plan: SavedAssistantPlan | null;
   follow_up_prompts: string[];
 }
+
+export type MapStationBand =
+  | 'Good'
+  | 'Satisfactory'
+  | 'Moderate'
+  | 'Poor'
+  | 'Very Poor'
+  | 'Severe';
+
+/** Ground air-quality monitoring station returned by GET /api/v1/map/stations. */
+export interface MapStation {
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  pm2_5: number | null;
+  pm10: number | null;
+  naqi: number;
+  category: MapStationBand;
+  distance_km: number;
+}
+
+/** Response payload from GET /api/v1/map/stations. */
+export interface MapStationsResponse {
+  stations: MapStation[];
+  degraded: boolean;
+  notice: string | null;
+  cached: boolean;
+  grid_key: string;
+}

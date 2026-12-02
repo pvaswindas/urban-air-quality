@@ -6,6 +6,7 @@ import type {
   CheckInRequest,
   ConditionsResponse,
   LocationCandidate,
+  MapStationsResponse,
   MemoryResponse,
   PlanRequest,
   PlanResponse,
@@ -644,4 +645,46 @@ export async function deleteSavedAssistantPlan(
 
   const data: unknown = await response.json();
   return data as SavedAssistantPlan[];
+}
+
+/**
+ * Fetches grid-cached ground monitoring stations within the viewport bounds
+ * from `GET /api/v1/map/stations`.
+ */
+export async function fetchMapStations(
+  bounds: {
+    minLat: number;
+    minLon: number;
+    maxLat: number;
+    maxLon: number;
+    centerLat?: number;
+    centerLon?: number;
+  },
+  signal?: AbortSignal,
+): Promise<MapStationsResponse> {
+  const params = new URLSearchParams({
+    min_lat: String(bounds.minLat),
+    min_lon: String(bounds.minLon),
+    max_lat: String(bounds.maxLat),
+    max_lon: String(bounds.maxLon),
+  });
+  if (bounds.centerLat !== undefined && bounds.centerLon !== undefined) {
+    params.set('center_lat', String(bounds.centerLat));
+    params.set('center_lon', String(bounds.centerLon));
+  }
+
+  const response = await fetch(`/api/v1/map/stations?${params.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await extractErrorMessage(response, 'Could not load nearby map stations'),
+    );
+  }
+
+  const data: unknown = await response.json();
+  return data as MapStationsResponse;
 }
