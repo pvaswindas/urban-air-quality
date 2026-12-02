@@ -2,7 +2,7 @@
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 from cachetools import LRUCache, TTLCache
@@ -136,15 +136,17 @@ class ExternalWeatherError(Exception):
 
 @dataclass(frozen=True)
 class WeatherBundle:
-    """Current weather snapshot paired with 24-hour hourly temperatures.
+    """Current weather snapshot paired with 24-hour hourly temperatures and winds.
 
     Attributes:
         snapshot: Current meteorological conditions.
         hourly_temps: Mapping of ISO timestamp to forecast temperature (C).
+        hourly_winds: Mapping of ISO timestamp to forecast wind speed (km/h).
     """
 
     snapshot: WeatherSnapshot
     hourly_temps: dict[str, float]
+    hourly_winds: dict[str, float] = field(default_factory=dict)
 
 
 def clear_weather_cache() -> None:
@@ -258,9 +260,9 @@ async def fetch_weather(lat: float, lon: float) -> WeatherBundle:
         "longitude": lon,
         "current": (
             "temperature_2m,apparent_temperature,"
-            "relative_humidity_2m,wind_speed_10m,weather_code"
+            "relative_humidity_2m,wind_speed_10m,wind_direction_10m,weather_code"
         ),
-        "hourly": "temperature_2m",
+        "hourly": "temperature_2m,wind_speed_10m",
         "forecast_hours": 48,
         "timezone": "auto",
     }
@@ -287,6 +289,8 @@ async def fetch_weather(lat: float, lon: float) -> WeatherBundle:
     feels_like_c = float(current.get("apparent_temperature", temp_c))
     humidity_pct = float(current.get("relative_humidity_2m", 0.0))
     wind_kph = float(current.get("wind_speed_10m", 0.0))
+    raw_dir = current.get("wind_direction_10m")
+    wind_direction_deg = round(float(raw_dir), 1) if raw_dir is not None else None
     raw_code = current.get("weather_code")
     weather_code = int(raw_code) if raw_code is not None else None
 
@@ -295,6 +299,7 @@ async def fetch_weather(lat: float, lon: float) -> WeatherBundle:
         feels_like_c=round(feels_like_c, 1),
         humidity_pct=round(humidity_pct, 1),
         wind_kph=round(wind_kph, 1),
+        wind_direction_deg=wind_direction_deg,
         is_cold_wave=feels_like_c <= COLD_ALERT_MODERATE_C,
         weather_code=weather_code,
     )
@@ -303,13 +308,23 @@ async def fetch_weather(lat: float, lon: float) -> WeatherBundle:
     hourly = hourly_raw if isinstance(hourly_raw, dict) else {}
     times = hourly.get("time", [])
     temps = hourly.get("temperature_2m", [])
+    winds = hourly.get("wind_speed_10m", [])
     hourly_temps: dict[str, float] = {}
+    hourly_winds: dict[str, float] = {}
     if isinstance(times, list) and isinstance(temps, list):
         for time_str, temp_val in zip(times, temps, strict=False):
             if temp_val is not None:
                 hourly_temps[str(time_str)] = float(temp_val)
+    if isinstance(times, list) and isinstance(winds, list):
+        for time_str, wind_val in zip(times, winds, strict=False):
+            if wind_val is not None:
+                hourly_winds[str(time_str)] = round(float(wind_val), 1)
 
-    bundle = WeatherBundle(snapshot=snapshot, hourly_temps=hourly_temps)
+    bundle = WeatherBundle(
+        snapshot=snapshot,
+        hourly_temps=hourly_temps,
+        hourly_winds=hourly_winds,
+    )
     _weather_cache[cache_key] = bundle
     _stale_cache[cache_key] = bundle
     return bundle
