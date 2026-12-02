@@ -2,13 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { AppShell } from './components/AppShell';
 import { AssistantDrawer } from './components/AssistantDrawer';
 import { LocationSwitcherSheet } from './components/LocationSwitcherSheet';
-import { PlacesModal } from './components/PlacesModal';
 import { ProfileDrawer } from './components/ProfileDrawer';
-import { SetupModal } from './components/SetupModal';
-import {
-  WelcomeFlow,
-  type WelcomeCompletionPayload,
-} from './components/WelcomeFlow';
 import {
   createSavedPlace,
   deleteSavedAssistantPlan,
@@ -54,6 +48,10 @@ import { DayPlanView } from './views/DayPlanView';
 import { HouseholdView } from './views/HouseholdView';
 import { LandingView } from './views/LandingView';
 import { NotFoundView } from './views/NotFoundView';
+import {
+  OnboardingView,
+  type WelcomeCompletionPayload,
+} from './views/OnboardingView';
 import { PlacesView } from './views/PlacesView';
 import { PrivacyView } from './views/PrivacyView';
 import { ProfileView } from './views/ProfileView';
@@ -75,8 +73,11 @@ function parseCurrentView(): AppView {
     return 'not_found';
   }
   const raw = window.location.hash.replace(/^#/, '').toLowerCase();
-  if (raw === '' || raw === 'today') {
+  if (raw === '' || raw === 'today' || raw === 'landing' || raw === 'onboarding') {
     return 'today';
+  }
+  if (raw === 'day-plan') {
+    return 'plan';
   }
   if (
     raw === 'plan' ||
@@ -148,9 +149,13 @@ export function App(): JSX.Element {
     () => initialSaved ?? getDefaultProfile(),
   );
   const [showLanding, setShowLanding] = useState<boolean>(
-    () => initialSaved === null,
+    () =>
+      window.location.hash.toLowerCase() === '#landing' ||
+      (initialSaved === null && window.location.hash.toLowerCase() !== '#onboarding'),
   );
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(
+    () => window.location.hash.toLowerCase() === '#onboarding',
+  );
   const [activeView, setActiveView] = useState<AppView>(() =>
     parseCurrentView(),
   );
@@ -163,8 +168,6 @@ export function App(): JSX.Element {
   >(null);
 
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
-  const [isPlacesOpen, setIsPlacesOpen] = useState<boolean>(false);
-  const [isSetupOpen, setIsSetupOpen] = useState<boolean>(false);
   const [isLocationSearchOpen, setIsLocationSearchOpen] =
     useState<boolean>(false);
   const [isAssistantOpen, setIsAssistantOpen] = useState<boolean>(false);
@@ -228,6 +231,14 @@ export function App(): JSX.Element {
 
   useEffect(() => {
     const onRouteChange = (): void => {
+      const hash = window.location.hash.toLowerCase();
+      if (hash === '#landing') {
+        setShowOnboarding(false);
+        setShowLanding(true);
+      } else if (hash === '#onboarding') {
+        setShowLanding(false);
+        setShowOnboarding(true);
+      }
       setActiveView(parseCurrentView());
       window.scrollTo({ top: 0, behavior: 'auto' });
     };
@@ -287,8 +298,7 @@ export function App(): JSX.Element {
         isLocationSearchOpen ||
         isAssistantOpen ||
         isDrawerOpen ||
-        isPlacesOpen ||
-        isSetupOpen
+        isMapOpen
       ) {
         return;
       }
@@ -303,8 +313,7 @@ export function App(): JSX.Element {
     isAssistantOpen,
     isDrawerOpen,
     isLocationSearchOpen,
-    isPlacesOpen,
-    isSetupOpen,
+    isMapOpen,
     showLanding,
     showOnboarding,
   ]);
@@ -786,6 +795,7 @@ export function App(): JSX.Element {
   };
 
   const handleWelcomeComplete = (payload: WelcomeCompletionPayload): void => {
+    const onboardingActivities = payload.setup.lifestyle.activities;
     const updatedProfile: UserProfile = {
       ...profile,
       displayName: payload.displayName,
@@ -796,6 +806,11 @@ export function App(): JSX.Element {
       onboardingCompleted: true,
       persona: payload.persona,
       hasAirPurifier: payload.hasAirPurifier,
+      customRoutines: onboardingActivities,
+      activities:
+        onboardingActivities.length > 0
+          ? onboardingActivities.map((a) => a.name)
+          : profile.activities,
     };
     setProfile(updatedProfile);
     saveProfile(updatedProfile);
@@ -1079,11 +1094,12 @@ export function App(): JSX.Element {
 
   if (showOnboarding && activeTarget === null && !isStaticOrFallbackView) {
     return (
-      <WelcomeFlow
+      <OnboardingView
         initialLanguage={profile.language}
         initialProfile={profile}
         existingPlaces={savedPlaces}
         onComplete={handleWelcomeComplete}
+        onSkipToGuest={handleTryLiveWithoutSetup}
       />
     );
   }
@@ -1099,8 +1115,6 @@ export function App(): JSX.Element {
     !isMapOpen &&
     !isLocationSearchOpen &&
     !isDrawerOpen &&
-    !isPlacesOpen &&
-    !isSetupOpen &&
     !showOnboarding &&
     !isStaticOrFallbackView;
 
@@ -1251,11 +1265,12 @@ export function App(): JSX.Element {
       </AppShell>
 
       {showOnboarding && !isStaticOrFallbackView && (
-        <WelcomeFlow
+        <OnboardingView
           initialLanguage={profile.language}
           initialProfile={profile}
           existingPlaces={savedPlaces}
           onComplete={handleWelcomeComplete}
+          onSkipToGuest={handleTryLiveWithoutSetup}
         />
       )}
 
@@ -1280,24 +1295,6 @@ export function App(): JSX.Element {
         onSave={handleSaveProfile}
         onReset={handleResetProfile}
         onNavigate={handleSelectView}
-      />
-
-      <PlacesModal
-        isOpen={isPlacesOpen}
-        places={savedPlaces}
-        onClose={() => setIsPlacesOpen(false)}
-        onPlacesChanged={setSavedPlaces}
-        onSelectPlace={handleSelectSavedPlace}
-      />
-
-      <SetupModal
-        isOpen={isSetupOpen}
-        initialSetup={accountSetup}
-        savedPlaces={savedPlaces}
-        language={profile.language}
-        displayName={profile.displayName}
-        onClose={() => setIsSetupOpen(false)}
-        onSaved={handleSetupSaved}
       />
 
       {activeTarget !== null && (
