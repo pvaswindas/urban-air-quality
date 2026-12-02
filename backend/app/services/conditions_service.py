@@ -80,6 +80,7 @@ async def build_conditions(
             time=pt.time,
             pm2_5=pt.pm2_5,
             temp_c=weather_bundle.hourly_temps.get(pt.time),
+            wind_kph=weather_bundle.hourly_winds.get(pt.time),
         )
         for pt in air_bundle.hourly_pm25
     ]
@@ -88,6 +89,7 @@ async def build_conditions(
             time=pt.time,
             pm2_5=pt.pm2_5,
             temp_c=weather_bundle.hourly_temps.get(pt.time),
+            wind_kph=weather_bundle.hourly_winds.get(pt.time),
         )
         for pt in (air_bundle.hourly_pm25_48h or air_bundle.hourly_pm25)
     ]
