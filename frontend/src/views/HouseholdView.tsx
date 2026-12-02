@@ -1,10 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  LogIn,
-  LogOut,
-  SlidersHorizontal,
+  Car,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Dog,
+  Fan,
+  HeartPulse,
+  PawPrint,
+  Plus,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
   UserPlus,
   Users,
+  Wind,
+  X,
 } from 'lucide-react';
 import { ExposureMemoryCard } from '../components/ExposureMemoryCard';
 import { RelationshipPicker } from '../components/RelationshipPicker';
@@ -12,18 +24,16 @@ import { fetchAccountMe, saveAccountSetup } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { formatRelationshipLabel } from '../lib/profile';
 import { format12HourTime } from '../lib/time';
+import { getCpcbBandMeta } from '../lib/todayBriefing';
 import type {
   AccountResponse,
   AgeGroupType,
-  CommuteModeType,
   ConditionsResponse,
-  DailyRoleType,
   HealthConditionType,
   HeatingCookingType,
   HouseholdMember,
   IndoorDeviceType,
   LanguageType,
-  LifestyleActivity,
   LivingSetupType,
   MemberCommuteType,
   MemberRoutine,
@@ -34,11 +44,8 @@ import type {
   RoutineDayType,
   SavedPlace,
   UserSetup,
-  WorkModeType,
 } from '../types/conditions';
 import type { UserProfile } from '../types/profile';
-
-type HouseholdTab = 'people' | 'gear' | 'lifestyle' | 'checkin';
 
 interface HouseholdViewProps {
   initialSetup: UserSetup | null;
@@ -50,8 +57,39 @@ interface HouseholdViewProps {
   isSoloMode: boolean;
   onSavedSetup: (account: AccountResponse) => void;
   onCheckInSuccess: (updated: MemoryResponse) => void;
-  onOpenProfileDrawer: () => void;
+  onGoToDayPlan: () => void;
 }
+
+const AGE_GROUP_OPTIONS: readonly { value: AgeGroupType; label: string }[] = [
+  { value: 'infant', label: 'Infant (0–2)' },
+  { value: 'child', label: 'Child (3–12)' },
+  { value: 'teen', label: 'Teen' },
+  { value: 'adult', label: 'Adult' },
+  { value: 'senior', label: 'Senior (60+)' },
+];
+
+const COMMUTE_OPTIONS: readonly { value: MemberCommuteType; label: string }[] = [
+  { value: 'none', label: 'Home / None' },
+  { value: 'school_bus', label: 'School Bus' },
+  { value: 'car_ac', label: 'Car (AC)' },
+  { value: 'public_transit', label: 'Metro / Transit' },
+  { value: 'two_wheeler', label: 'Two-Wheeler' },
+  { value: 'walk_cycle', label: 'Walk / Cycle' },
+];
+
+const CONDITION_OPTIONS: readonly {
+  value: HealthConditionType;
+  label: string;
+}[] = [
+  { value: 'none', label: 'None' },
+  { value: 'asthma', label: 'Asthma' },
+  { value: 'copd', label: 'COPD' },
+  { value: 'allergies_sinusitis', label: 'Allergies / Sinusitis' },
+  { value: 'sensitive_eyes', label: 'Dry / Sensitive eyes' },
+  { value: 'heart_condition', label: 'Heart condition' },
+  { value: 'pregnancy', label: 'Pregnancy' },
+  { value: 'migraines', label: 'Migraines' },
+];
 
 const INDOOR_DEVICE_OPTIONS: readonly {
   value: IndoorDeviceType;
@@ -59,11 +97,11 @@ const INDOOR_DEVICE_OPTIONS: readonly {
 }[] = [
   { value: 'hepa_purifier', label: 'HEPA Air Purifier' },
   { value: 'ac_pm25_filter', label: 'AC with PM2.5 Filter' },
-  { value: 'standard_split_ac', label: 'Standard Split AC (no PM2.5 filter)' },
-  { value: 'desert_air_cooler', label: 'Desert / Evaporative Air Cooler' },
+  { value: 'standard_split_ac', label: 'Standard Split AC' },
+  { value: 'desert_air_cooler', label: 'Evaporative Air Cooler' },
   { value: 'kitchen_chimney_exhaust', label: 'Kitchen Chimney / Exhaust' },
   { value: 'cross_ventilation', label: 'Cross-Ventilation' },
-  { value: 'humidifier', label: 'Humidifier' },
+  { value: 'humidifier', label: 'Heater / Humidifier' },
   { value: 'dehumidifier', label: 'Dehumidifier' },
   { value: 'indoor_aqi_monitor', label: 'Indoor AQI Monitor' },
 ];
@@ -75,7 +113,7 @@ const PERSONAL_GEAR_OPTIONS: readonly {
   { value: 'n95_ffp2_mask', label: 'N95 / FFP2 Mask' },
   { value: 'n99_respirator', label: 'N99 Respirator' },
   { value: 'cloth_surgical_mask', label: 'Cloth / Surgical Mask' },
-  { value: 'car_hepa_filter', label: 'Car Cabin HEPA Filter' },
+  { value: 'car_hepa_filter', label: 'Car AC Recirculate / HEPA' },
   { value: 'two_wheeler_helmet', label: 'Two-Wheeler Helmet' },
 ];
 
@@ -92,28 +130,10 @@ const HEATING_COOKING_OPTIONS: readonly {
   { value: 'incense_mosquito_coil', label: 'Incense / Mosquito Coils' },
 ];
 
-const CONDITION_OPTIONS: readonly {
-  value: HealthConditionType;
-  label: string;
-}[] = [
-  { value: 'none', label: 'None' },
-  { value: 'asthma', label: 'Asthma' },
-  { value: 'copd', label: 'COPD' },
-  { value: 'allergies_sinusitis', label: 'Allergies / Sinusitis' },
-  { value: 'sensitive_eyes', label: 'Dry / Sensitive eyes (or contacts)' },
-  { value: 'heart_condition', label: 'Heart condition' },
-  { value: 'pregnancy', label: 'Pregnancy' },
-  { value: 'migraines', label: 'Migraines' },
-];
-
-const PET_OPTIONS: readonly {
-  value: PetType;
-  label: string;
-}[] = [
-  { value: 'dog', label: 'Dogs' },
-  { value: 'cat', label: 'Cats' },
-  { value: 'bird', label: 'Birds' },
-  { value: 'other', label: 'Other pets' },
+const PET_CARDS: readonly { value: PetType; label: string }[] = [
+  { value: 'dog', label: 'Dog' },
+  { value: 'cat', label: 'Cat' },
+  { value: 'bird', label: 'Bird / Small Pet' },
 ];
 
 function createEmptySetup(
@@ -175,8 +195,8 @@ function inferLivingSetupOnMemberAdd(
 }
 
 /**
- * Focused adaptive "My Setup" / "Household" view with segmented inline tabs
- * for People & Living, Home & Gear, Lifestyle & Activities, and 7-Day Check-In.
+ * Household setup view with Live Advice Tuning preview rail, People & Sensitivities
+ * modal with zero native `<select>` controls, 2x2 Home Gear toggle cards, Pets, and 7-Day Check-In.
  */
 export function HouseholdView({
   initialSetup,
@@ -188,57 +208,40 @@ export function HouseholdView({
   isSoloMode,
   onSavedSetup,
   onCheckInSuccess,
-  onOpenProfileDrawer,
+  onGoToDayPlan,
 }: HouseholdViewProps): JSX.Element {
-  const {
-    isAuthEnabled,
-    isAuthenticated,
-    userDisplayName,
-    signInWithGoogle,
-    signOutUser,
-    getAuthHeaders,
-  } = useAuth();
+  const { isAuthenticated, getAuthHeaders } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<HouseholdTab>('people');
-  const [draft, setDraft] = useState<UserSetup>(() =>
-    initialSetup ??
-    createEmptySetup(profile.displayName, profile.language, savedPlaces),
+  const [draft, setDraft] = useState<UserSetup>(
+    () =>
+      initialSetup ??
+      createEmptySetup(profile.displayName, profile.language, savedPlaces),
   );
-  const [showFamilyForm, setShowFamilyForm] = useState<boolean>(!isSoloMode);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveNotice, setSaveNotice] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
 
+  // Add Person modal/sheet state
+  const [isAddPersonOpen, setIsAddPersonOpen] = useState<boolean>(false);
   const [memberName, setMemberName] = useState<string>('');
   const [memberRel, setMemberRel] = useState<RelationshipType>('child');
   const [memberAgeGroup, setMemberAgeGroup] = useState<AgeGroupType>('child');
   const [memberConditions, setMemberConditions] = useState<
     HealthConditionType[]
   >(['none']);
-  const [memberRole, setMemberRole] = useState<DailyRoleType>('school_student');
   const [memberCommute, setMemberCommute] =
     useState<MemberCommuteType>('none');
-  const [memberOpenTransit, setMemberOpenTransit] = useState<boolean>(false);
 
+  // Per-member inline routine editor state
   const [routineMemberId, setRoutineMemberId] = useState<string | null>(null);
   const [routineName, setRoutineName] = useState<string>('');
   const [routineDayType, setRoutineDayType] =
     useState<RoutineDayType>('weekday');
   const [routineTime, setRoutineTime] = useState<string>('16:00');
-  const [routineIntensity, setRoutineIntensity] = useState<
-    'low' | 'moderate' | 'high'
-  >('moderate');
-  const [routineOutdoor, setRoutineOutdoor] = useState<boolean>(true);
 
+  // Advanced gear disclosure
+  const [showMoreGear, setShowMoreGear] = useState<boolean>(false);
   const [customGearInput, setCustomGearInput] = useState<string>('');
-
-  const [actName, setActName] = useState<string>('');
-  const [actTime, setActTime] = useState<string>('07:00');
-  const [actDuration, setActDuration] = useState<number>(30);
-  const [actIntensity, setActIntensity] = useState<'low' | 'moderate' | 'high'>(
-    'moderate',
-  );
-  const [actOutdoor, setActOutdoor] = useState<boolean>(true);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -247,12 +250,6 @@ export function HouseholdView({
       .then((account) => {
         if (!controller.signal.aborted && account.setup !== null) {
           setDraft(account.setup);
-          if (
-            account.setup.lifestyle.living_setup !== 'alone' ||
-            account.setup.members.length > 0
-          ) {
-            setShowFamilyForm(true);
-          }
         }
       })
       .catch(() => {
@@ -262,6 +259,19 @@ export function HouseholdView({
       controller.abort();
     };
   }, [getAuthHeaders]);
+
+  useEffect(() => {
+    if (!isAddPersonOpen) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setIsAddPersonOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isAddPersonOpen]);
 
   const toggleMemberCondition = (cond: HealthConditionType): void => {
     if (cond === 'none') {
@@ -289,9 +299,14 @@ export function HouseholdView({
       relationship: memberRel,
       age_group: memberAgeGroup,
       conditions: memberConditions,
-      daily_role: memberRole,
+      daily_role:
+        memberAgeGroup === 'child'
+          ? 'school_student'
+          : memberAgeGroup === 'senior'
+            ? 'retired'
+            : 'office_commuter',
       commute_mode: memberCommute,
-      open_to_public_transit: memberOpenTransit,
+      open_to_public_transit: false,
       routines: [],
     };
     setDraft((prev) => ({
@@ -306,11 +321,10 @@ export function HouseholdView({
         ),
       },
     }));
-    setShowFamilyForm(true);
     setMemberName('');
     setMemberConditions(['none']);
     setMemberCommute('none');
-    setMemberOpenTransit(false);
+    setIsAddPersonOpen(false);
   };
 
   const handleUpdateMemberCommute = (
@@ -321,17 +335,6 @@ export function HouseholdView({
       ...prev,
       members: prev.members.map((m) =>
         m.id === memberId ? { ...m, commute_mode: commuteMode } : m,
-      ),
-    }));
-  };
-
-  const handleToggleMemberTransit = (memberId: string): void => {
-    setDraft((prev) => ({
-      ...prev,
-      members: prev.members.map((m) =>
-        m.id === memberId
-          ? { ...m, open_to_public_transit: !m.open_to_public_transit }
-          : m,
       ),
     }));
   };
@@ -347,8 +350,8 @@ export function HouseholdView({
       day_type: routineDayType,
       preferred_time: routineTime,
       duration_min: 45,
-      intensity: routineIntensity,
-      outdoor: routineOutdoor,
+      intensity: 'moderate',
+      outdoor: true,
     };
     setDraft((prev) => ({
       ...prev,
@@ -436,20 +439,6 @@ export function HouseholdView({
     });
   };
 
-  const togglePet = (pet: PetType): void => {
-    setDraft((prev) => {
-      const current = prev.lifestyle.pets ?? [];
-      const exists = current.includes(pet);
-      return {
-        ...prev,
-        lifestyle: {
-          ...prev.lifestyle,
-          pets: exists ? current.filter((p) => p !== pet) : [...current, pet],
-        },
-      };
-    });
-  };
-
   const handleAddCustomGear = (): void => {
     const trimmed = customGearInput.trim();
     if (
@@ -479,40 +468,18 @@ export function HouseholdView({
     }));
   };
 
-  const handleAddActivity = (): void => {
-    const trimmed = actName.trim();
-    if (trimmed === '' || draft.lifestyle.activities.length >= 8) {
-      return;
-    }
-    const nextAct: LifestyleActivity = {
-      id: `act-${Date.now()}`,
-      name: trimmed.slice(0, 60),
-      preferred_time: actTime,
-      end_time: null,
-      duration_min: actDuration,
-      intensity: actIntensity,
-      outdoor: actOutdoor,
-      day_type: 'daily',
-      member_name: null,
-    };
-    setDraft((prev) => ({
-      ...prev,
-      lifestyle: {
-        ...prev.lifestyle,
-        activities: [...prev.lifestyle.activities, nextAct],
-      },
-    }));
-    setActName('');
-  };
-
-  const handleRemoveActivity = (id: string): void => {
-    setDraft((prev) => ({
-      ...prev,
-      lifestyle: {
-        ...prev.lifestyle,
-        activities: prev.lifestyle.activities.filter((a) => a.id !== id),
-      },
-    }));
+  const togglePet = (pet: PetType): void => {
+    setDraft((prev) => {
+      const current = prev.lifestyle.pets ?? [];
+      const exists = current.includes(pet);
+      return {
+        ...prev,
+        lifestyle: {
+          ...prev.lifestyle,
+          pets: exists ? current.filter((p) => p !== pet) : [...current, pet],
+        },
+      };
+    });
   };
 
   const handleSave = async (): Promise<void> => {
@@ -527,7 +494,7 @@ export function HouseholdView({
         saved_places: savedPlaces,
       });
       onSavedSetup(updatedAccount);
-      setSaveNotice('Setup saved and routine refreshed.');
+      setSaveNotice('Setup saved and daily advice refreshed.');
     } catch (err: unknown) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Could not save your setup.',
@@ -537,543 +504,557 @@ export function HouseholdView({
     }
   };
 
-  const viewTitle = isSoloMode ? 'My Setup' : 'Household';
-  const peopleTabLabel = isSoloMode ? 'About Me' : 'People & Living';
+  // Live "How Your Advice Is Tuned" calculations
+  const activeTuning = useMemo(() => {
+    const pills: string[] = [];
+    const rules: string[] = [];
+
+    const sensitiveMembers = draft.members.filter(
+      (m) =>
+        m.age_group === 'child' ||
+        m.age_group === 'infant' ||
+        m.age_group === 'senior' ||
+        m.conditions.some((c) => c !== 'none'),
+    );
+
+    if (draft.members.length > 0) {
+      pills.push(
+        `${draft.members.length} ${draft.members.length === 1 ? 'person' : 'people'}`,
+      );
+    }
+    if (sensitiveMembers.length > 0) {
+      pills.push('Sensitive lung / age guard');
+      rules.push(
+        `Stricter outdoor warnings for ${sensitiveMembers
+          .map((m) => m.name)
+          .slice(0, 3)
+          .join(', ')}`,
+      );
+    }
+
+    const hasPurifier = draft.home_gear.indoor_devices.includes('hepa_purifier');
+    const hasN95 = draft.home_gear.personal_gear.includes('n95_ffp2_mask');
+    const hasCarRecirc =
+      draft.home_gear.personal_gear.includes('car_hepa_filter');
+    const hasHumidifier =
+      draft.home_gear.indoor_devices.includes('humidifier') ||
+      draft.home_gear.heating_cooking.includes('electric_heater');
+
+    if (hasPurifier) {
+      pills.push('HEPA Purifier');
+      rules.push('Purifier high-mode & post-ventilation sealing reminders');
+    }
+    if (hasN95) {
+      pills.push('N95 Masks');
+      rules.push('Quick-carry checklist prioritizes fitted N95 masks');
+    }
+    if (hasCarRecirc) {
+      pills.push('Car AC Recirculate');
+      rules.push('Commute advice reminds to switch cabin air to recirculate');
+    }
+    if (hasHumidifier) {
+      pills.push('Heater / Humidifier');
+    }
+    if ((draft.lifestyle.pets ?? []).length > 0) {
+      pills.push('Pets at home');
+      rules.push('Street-level smog alerts active for outdoor pet walks');
+    }
+
+    if (rules.length === 0) {
+      rules.push('Standard CPCB NAQI adult guidance is currently active');
+    }
+
+    const naqi = conditions.naqi.index;
+    const band = getCpcbBandMeta(naqi);
+    const hasSensitive = sensitiveMembers.length > 0;
+    const exampleBriefing =
+      naqi > 200
+        ? hasSensitive
+          ? `Air is ${band.label} (${naqi}). Keep ${sensitiveMembers[0].name} indoors during morning peaks${hasPurifier ? ' with HEPA on high' : ''}; shift outdoor trips to the cleanest afternoon slot.`
+          : `Air is ${band.label} (${naqi}). Skip peak-hour walks${hasN95 ? ' or wear your N95 mask' : ''} and vent briefly in mid-afternoon.`
+        : naqi > 100
+          ? hasSensitive
+            ? `Air is ${band.label} (${naqi}). Shorten outdoor time for ${sensitiveMembers[0].name} and pick afternoon windows over morning rush hours.`
+            : `Air is ${band.label} (${naqi}). Normal chores are fine; prefer mid-afternoon for heavy exercise.`
+          : `Air is ${band.label} (${naqi}). Great window for family outdoor time and 20-minute cross-ventilation.`;
+
+    return {
+      pills,
+      rules,
+      exampleBriefing,
+      hasPurifier,
+      hasN95,
+      hasCarRecirc,
+      hasHumidifier,
+    };
+  }, [draft, conditions.naqi.index]);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            {isSoloMode ? (
-              <SlidersHorizontal
-                aria-hidden="true"
-                className="h-4 w-4 text-accent-text"
-              />
-            ) : (
-              <Users aria-hidden="true" className="h-4 w-4 text-accent-text" />
-            )}
-            <h2 className="font-display text-xl font-bold tracking-tight text-ink">
-              {viewTitle}
-            </h2>
-          </div>
-          <p className="mt-0.5 text-xs text-ink-muted">
-            {isSoloMode
-              ? 'Your personal gear, daily schedule, and 7-day exposure check-ins'
-              : 'Tailor alerts and routines for everyone in your home'}
-          </p>
+      {/* Purpose Header */}
+      <header className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+            Household
+          </h1>
+          <span className="rounded-full border border-line bg-elevated px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
+            {isSoloMode && draft.members.length === 0
+              ? 'Solo mode'
+              : `${draft.members.length} ${draft.members.length === 1 ? 'member' : 'members'}`}
+          </span>
         </div>
-      </div>
+        <p className="max-w-2xl text-sm text-ink-muted">
+          Add family sensitivities and home gear once. VayuSaathi automatically
+          tightens outdoor limits, ventilation alerts, and mask advice across
+          the app.
+        </p>
+      </header>
 
-      <section className="surface-card overflow-hidden rounded-3xl border border-white/[0.08] bg-slate-900/70 backdrop-blur-xl">
-        <div
-          role="tablist"
-          aria-label="Setup sections"
-          className="flex overflow-x-auto border-b border-white/[0.08] bg-slate-950/50 px-4 sm:px-6"
-        >
-          {(
-            [
-              ['people', peopleTabLabel],
-              ['gear', 'Home & Gear'],
-              ['lifestyle', 'Lifestyle & Activities'],
-              ['checkin', '7-Day Check-In'],
-            ] as const
-          ).map(([tabKey, tabLabel]) => (
-            <button
-              key={tabKey}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tabKey}
-              onClick={() => setActiveTab(tabKey)}
-              className={`min-h-[44px] shrink-0 border-b-2 px-3.5 py-2.5 text-xs font-semibold transition sm:px-4 ${
-                activeTab === tabKey
-                  ? 'border-teal-400 text-teal-300'
-                  : 'border-transparent text-slate-400 hover:text-white'
-              }`}
-            >
-              {tabLabel}
-            </button>
-          ))}
-        </div>
+      {/* Main 8 / 4 Split */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Live "How Your Advice Is Tuned" Rail (Top on mobile, sticky right column on desktop) */}
+        <aside className="order-1 space-y-4 lg:order-2 lg:col-span-4">
+          <section
+            aria-labelledby="live-tuning-heading"
+            className="space-y-4 rounded-3xl border border-line bg-card p-5 lg:sticky lg:top-24"
+          >
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-accent-text" />
+              <h2
+                id="live-tuning-heading"
+                className="font-display text-base font-bold text-ink"
+              >
+                How Your Advice Is Tuned
+              </h2>
+            </div>
 
-        <div className="p-5 sm:p-6">
-          {activeTab === 'people' && (
-            <div className="space-y-5">
-              {isSoloMode && !showFamilyForm && (
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-slate-950/55 p-4">
-                  <div>
-                    <p className="text-sm font-semibold text-white">
-                      Tailored for an individual
-                    </p>
-                    <p className="mt-0.5 text-xs text-slate-400">
-                      Guidance focuses on your personal schedule and protection. Add
-                      family members anytime to unlock household alerts.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowFamilyForm(true)}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-teal-400/40 bg-teal-400/15 px-3.5 py-2 text-xs font-semibold text-teal-200 transition hover:bg-teal-400/25"
+            {activeTuning.pills.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {activeTuning.pills.map((pill) => (
+                  <span
+                    key={pill}
+                    className="rounded-full border border-accent/35 bg-accent/15 px-2.5 py-0.5 text-[11px] font-semibold text-accent-text"
                   >
-                    <UserPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                    <span>Add family member</span>
-                  </button>
-                </div>
+                    {pill}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <ul className="space-y-1.5 text-xs text-ink-muted">
+              {activeTuning.rules.map((rule) => (
+                <li key={rule} className="flex items-start gap-2">
+                  <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                  <span>{rule}</span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="rounded-2xl border border-line bg-elevated/70 p-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                Example Today Briefing
+              </p>
+              <p className="mt-1.5 text-xs italic leading-relaxed text-ink">
+                &ldquo;{activeTuning.exampleBriefing}&rdquo;
+              </p>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => void handleSave()}
+                className="w-full rounded-xl bg-accent px-4 py-2.5 text-xs font-semibold text-accent-ink transition hover:opacity-90 disabled:opacity-50"
+              >
+                {isSaving ? 'Saving...' : 'Save setup & refresh plan'}
+              </button>
+
+              {saveNotice !== '' && (
+                <p role="status" className="text-xs font-medium text-emerald-500">
+                  {saveNotice}
+                </p>
+              )}
+              {errorMessage !== '' && (
+                <p role="alert" className="text-xs font-medium text-rose-500">
+                  {errorMessage}
+                </p>
               )}
 
-              <div>
-                <label
-                  htmlFor="setup-living"
-                  className="block text-xs font-medium text-slate-300"
-                >
-                  Living setup
-                </label>
-                <select
-                  id="setup-living"
-                  value={draft.lifestyle.living_setup}
-                  onChange={(e) => {
-                    const nextVal = e.target.value as LivingSetupType;
-                    setDraft((prev) => ({
-                      ...prev,
-                      lifestyle: {
-                        ...prev.lifestyle,
-                        living_setup: nextVal,
-                      },
-                    }));
-                    if (nextVal !== 'alone') {
-                      setShowFamilyForm(true);
-                    }
-                  }}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white"
-                >
-                  <option value="alone">Living alone</option>
-                  <option value="family">Family / partner</option>
-                  <option value="with_kids">With kids</option>
-                  <option value="with_elderly">With parents / seniors</option>
-                  <option value="kids_and_parents">
-                    Kids &amp; parents (Joint family)
-                  </option>
-                  <option value="roommates">Roommates / PG / Hostel</option>
-                </select>
-              </div>
+              <button
+                type="button"
+                onClick={onGoToDayPlan}
+                className="block w-full pt-1 text-left text-xs font-semibold text-accent-text hover:underline"
+              >
+                Manage daily habits in Day Plan →
+              </button>
+            </div>
+          </section>
+        </aside>
 
+        {/* Left 8-col Setup Cards */}
+        <div className="order-2 space-y-6 lg:order-1 lg:col-span-8">
+          {/* Card 1: People & Sensitivities */}
+          <section
+            aria-labelledby="people-sensitivities-heading"
+            className="space-y-4 rounded-3xl border border-line bg-card p-5 sm:p-6"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <span className="block text-xs font-medium text-slate-300">
-                  Pets at home (optional)
-                </span>
-                <div
-                  role="group"
-                  aria-label="Pets at home"
-                  className="mt-2 flex flex-wrap gap-2"
-                >
-                  {PET_OPTIONS.map((pet) => {
-                    const active = (draft.lifestyle.pets ?? []).includes(
-                      pet.value,
-                    );
-                    return (
-                      <button
-                        key={pet.value}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => togglePet(pet.value)}
-                        className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-medium transition ${
-                          active
-                            ? 'border-teal-400 bg-teal-400/20 text-teal-200'
-                            : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25'
-                        }`}
-                      >
-                        {pet.label}
-                      </button>
-                    );
-                  })}
+                <div className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-accent-text" />
+                  <h2
+                    id="people-sensitivities-heading"
+                    className="font-display text-lg font-bold text-ink"
+                  >
+                    People &amp; Sensitivities
+                  </h2>
                 </div>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Children, seniors, and anyone with asthma or allergies receive
+                  tighter NAQI alerts.
+                </p>
               </div>
 
-              {draft.members.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Household members ({draft.members.length}/12)
-                  </h3>
-                  <div className="space-y-3">
-                    {draft.members.map((member) => {
-                      const routines = member.routines ?? [];
-                      const isAddingRoutine = routineMemberId === member.id;
-                      return (
-                        <div
-                          key={member.id}
-                          className="space-y-3 rounded-2xl border border-white/10 bg-slate-950/60 p-4"
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                              <p className="text-sm font-semibold text-white">
-                                {member.name}{' '}
-                                <span className="text-xs font-normal text-slate-400">
-                                  ({formatRelationshipLabel(member.relationship)}{' '}
-                                  · {member.age_group})
-                                </span>
-                              </p>
-                              <p className="text-xs text-teal-300">
-                                {member.conditions.join(', ')}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveMember(member.id)}
-                              className="min-h-[36px] rounded-lg border border-rose-500/30 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
-                            >
-                              Remove
-                            </button>
+              <button
+                type="button"
+                onClick={() => setIsAddPersonOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-accent-ink transition hover:opacity-90"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>+ Add Person</span>
+              </button>
+            </div>
+
+            {draft.members.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-line bg-elevated/40 p-5 text-xs text-ink-muted">
+                No household members added yet. Tap{' '}
+                <strong className="text-ink">+ Add Person</strong> to add family
+                members, kids, or parents.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {draft.members.map((member) => {
+                  const activeConds = member.conditions.filter(
+                    (c) => c !== 'none',
+                  );
+                  const memberRoutines = member.routines ?? [];
+                  return (
+                    <article
+                      key={member.id}
+                      className="space-y-3 rounded-2xl border border-line bg-elevated/55 p-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-display text-sm font-bold text-ink sm:text-base">
+                              {member.name}
+                            </h3>
+                            <span className="rounded-full border border-line bg-card px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
+                              {formatRelationshipLabel(member.relationship)} ·{' '}
+                              {member.age_group}
+                            </span>
                           </div>
 
-                          <div className="grid grid-cols-1 gap-2.5 border-t border-white/[0.08] pt-3 sm:grid-cols-2">
-                            <div>
-                              <label
-                                htmlFor={`commute-${member.id}`}
-                                className="block text-[11px] font-medium text-slate-400"
-                              >
-                                Commute mode
-                              </label>
-                              <select
-                                id={`commute-${member.id}`}
-                                value={member.commute_mode ?? 'none'}
-                                onChange={(e) =>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {activeConds.length === 0 ? (
+                              <span className="rounded-full border border-line bg-card px-2 py-0.5 text-[11px] text-ink-muted">
+                                No listed sensitivities
+                              </span>
+                            ) : (
+                              activeConds.map((c) => (
+                                <span
+                                  key={c}
+                                  className="status-badge-moderate rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+                                >
+                                  {CONDITION_OPTIONS.find((o) => o.value === c)
+                                    ?.label ?? c}
+                                </span>
+                              ))
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          aria-label={`Remove ${member.name}`}
+                          onClick={() => handleRemoveMember(member.id)}
+                          className="rounded-xl border border-line bg-card p-1.5 text-ink-muted transition hover:border-rose-500/40 hover:text-rose-500"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      {/* Commute selector pills */}
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-medium text-ink-muted">
+                          Commute mode
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {COMMUTE_OPTIONS.map((opt) => {
+                            const selected = member.commute_mode === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() =>
                                   handleUpdateMemberCommute(
                                     member.id,
-                                    e.target.value as MemberCommuteType,
+                                    opt.value,
                                   )
                                 }
-                                className="mt-1 min-h-[38px] w-full rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                                className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                                  selected
+                                    ? 'border-accent bg-accent/15 text-accent-text'
+                                    : 'border-line bg-card text-ink-muted hover:text-ink'
+                                }`}
                               >
-                                <option value="none">None / minimal</option>
-                                <option value="two_wheeler">Two-wheeler</option>
-                                <option value="auto_rickshaw">
-                                  Auto-rickshaw / Open-air cab
-                                </option>
-                                <option value="car_ac">Car (AC)</option>
-                                <option value="public_transit">
-                                  Public transit
-                                </option>
-                                <option value="school_bus">School bus</option>
-                                <option value="walk_cycle">Walk / cycle</option>
-                              </select>
-                            </div>
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
 
-                            <label className="flex min-h-[38px] cursor-pointer items-center gap-2 self-end rounded-lg border border-white/10 bg-slate-900/60 px-3 py-1.5 text-xs text-slate-200">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(member.open_to_public_transit)}
-                                onChange={() =>
-                                  handleToggleMemberTransit(member.id)
-                                }
-                                className="h-4 w-4 rounded border-white/20 bg-slate-950 text-teal-400"
-                              />
-                              <span>Open to public transit tips</span>
-                            </label>
+                      {/* Per-member routines */}
+                      <div className="space-y-2 border-t border-line pt-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-ink-muted">
+                            Personal routines
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRoutineMemberId(
+                                routineMemberId === member.id ? null : member.id,
+                              )
+                            }
+                            className="text-[11px] font-semibold text-accent-text hover:underline"
+                          >
+                            + Add routine for {member.name}
+                          </button>
+                        </div>
+
+                        {memberRoutines.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {memberRoutines.map((r) => (
+                              <span
+                                key={r.id}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-2.5 py-1 text-[11px] text-ink"
+                              >
+                                {r.name} · {format12HourTime(r.preferred_time)}{' '}
+                                ({r.day_type})
+                                <button
+                                  type="button"
+                                  aria-label={`Remove routine ${r.name}`}
+                                  onClick={() =>
+                                    handleRemoveMemberRoutine(member.id, r.id)
+                                  }
+                                  className="text-ink-muted hover:text-rose-500"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
                           </div>
+                        )}
 
-                          {routines.length > 0 && (
-                            <div className="space-y-1.5">
-                              <p className="text-[11px] font-medium text-slate-400">
-                                Member routines ({routines.length}/6)
-                              </p>
-                              <div className="flex flex-wrap gap-1.5">
-                                {routines.map((rt) => (
-                                  <span
-                                    key={rt.id}
-                                    className="inline-flex items-center gap-2 rounded-full border border-teal-400/25 bg-teal-500/10 px-3 py-1 text-xs text-teal-100"
-                                  >
-                                    <span className="font-semibold">
-                                      {rt.name}
-                                    </span>
-                                    <span className="text-slate-300">
-                                      {rt.day_type} ·{' '}
-                                      {format12HourTime(rt.preferred_time)}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      aria-label={`Remove routine ${rt.name}`}
-                                      onClick={() =>
-                                        handleRemoveMemberRoutine(
-                                          member.id,
-                                          rt.id,
-                                        )
-                                      }
-                                      className="text-slate-300 hover:text-rose-300"
-                                    >
-                                      ×
-                                    </button>
-                                  </span>
-                                ))}
-                              </div>
+                        {routineMemberId === member.id && (
+                          <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-card p-3 sm:grid-cols-12">
+                            <input
+                              type="text"
+                              value={routineName}
+                              onChange={(e) => setRoutineName(e.target.value)}
+                              placeholder="e.g. After-school play"
+                              className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-ink sm:col-span-5"
+                            />
+                            <div
+                              role="group"
+                              aria-label="Member routine day type"
+                              className="inline-flex rounded-lg border border-line bg-elevated p-0.5 sm:col-span-3"
+                            >
+                              {(['weekday', 'weekend'] as const).map((dt) => (
+                                <button
+                                  key={dt}
+                                  type="button"
+                                  onClick={() => setRoutineDayType(dt)}
+                                  className={`flex-1 rounded-md px-2 py-1 text-[11px] font-medium capitalize ${
+                                    routineDayType === dt
+                                      ? 'bg-accent text-accent-ink'
+                                      : 'text-ink-muted'
+                                  }`}
+                                >
+                                  {dt}
+                                </button>
+                              ))}
                             </div>
-                          )}
-
-                          {isAddingRoutine ? (
-                            <div className="space-y-2.5 rounded-xl border border-white/10 bg-slate-900/70 p-3">
-                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                <div>
-                                  <label
-                                    htmlFor={`routine-name-${member.id}`}
-                                    className="block text-[11px] font-medium text-slate-300"
-                                  >
-                                    Routine name
-                                  </label>
-                                  <input
-                                    id={`routine-name-${member.id}`}
-                                    type="text"
-                                    value={routineName}
-                                    onChange={(e) =>
-                                      setRoutineName(e.target.value)
-                                    }
-                                    placeholder="e.g. After-school play"
-                                    className="mt-1 min-h-[38px] w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-                                  />
-                                </div>
-                                <div>
-                                  <label
-                                    htmlFor={`routine-day-${member.id}`}
-                                    className="block text-[11px] font-medium text-slate-300"
-                                  >
-                                    Schedule
-                                  </label>
-                                  <select
-                                    id={`routine-day-${member.id}`}
-                                    value={routineDayType}
-                                    onChange={(e) =>
-                                      setRoutineDayType(
-                                        e.target.value as RoutineDayType,
-                                      )
-                                    }
-                                    className="mt-1 min-h-[38px] w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-                                  >
-                                    <option value="weekday">Weekday</option>
-                                    <option value="weekend">Weekend</option>
-                                    <option value="daily">Daily</option>
-                                  </select>
-                                </div>
-                                <div>
-                                  <label
-                                    htmlFor={`routine-time-${member.id}`}
-                                    className="block text-[11px] font-medium text-slate-300"
-                                  >
-                                    Preferred time
-                                  </label>
-                                  <input
-                                    id={`routine-time-${member.id}`}
-                                    type="time"
-                                    value={routineTime}
-                                    onChange={(e) =>
-                                      setRoutineTime(e.target.value)
-                                    }
-                                    className="mt-1 min-h-[38px] w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-                                  />
-                                </div>
-                                <div>
-                                  <label
-                                    htmlFor={`routine-intensity-${member.id}`}
-                                    className="block text-[11px] font-medium text-slate-300"
-                                  >
-                                    Intensity
-                                  </label>
-                                  <select
-                                    id={`routine-intensity-${member.id}`}
-                                    value={routineIntensity}
-                                    onChange={(e) =>
-                                      setRoutineIntensity(
-                                        e.target.value as
-                                          | 'low'
-                                          | 'moderate'
-                                          | 'high',
-                                      )
-                                    }
-                                    className="mt-1 min-h-[38px] w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-                                  >
-                                    <option value="low">Low</option>
-                                    <option value="moderate">Moderate</option>
-                                    <option value="high">High</option>
-                                  </select>
-                                </div>
-                              </div>
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <label className="flex items-center gap-2 text-xs text-slate-200">
-                                  <input
-                                    type="checkbox"
-                                    checked={routineOutdoor}
-                                    onChange={(e) =>
-                                      setRoutineOutdoor(e.target.checked)
-                                    }
-                                    className="h-4 w-4 rounded border-white/20 bg-slate-950 text-teal-400"
-                                  />
-                                  Outdoor activity
-                                </label>
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => setRoutineMemberId(null)}
-                                    className="min-h-[34px] rounded-lg border border-white/15 px-3 py-1 text-xs text-slate-300 hover:bg-white/10"
-                                  >
-                                    Cancel
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={routineName.trim() === ''}
-                                    onClick={() =>
-                                      handleAddMemberRoutine(member.id)
-                                    }
-                                    className="min-h-[34px] rounded-lg bg-teal-400 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-teal-300 disabled:opacity-40"
-                                  >
-                                    Save routine
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          ) : (
+                            <input
+                              type="time"
+                              min="05:00"
+                              max="21:00"
+                              value={routineTime}
+                              onChange={(e) => setRoutineTime(e.target.value)}
+                              className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-ink sm:col-span-2"
+                            />
                             <button
                               type="button"
-                              onClick={() => setRoutineMemberId(member.id)}
-                              className="min-h-[36px] rounded-lg border border-white/15 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-teal-200 hover:border-teal-400/40 hover:bg-teal-400/10"
+                              onClick={() => handleAddMemberRoutine(member.id)}
+                              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink sm:col-span-2"
                             >
-                              + Add routine for {member.name}
+                              Save routine
                             </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
 
-              {showFamilyForm && (
-                <div className="space-y-3 rounded-2xl border border-white/10 bg-slate-950/50 p-4">
-                  <h3 className="text-sm font-semibold text-white">
-                    Add household member
-                  </h3>
-                  <RelationshipPicker
-                    value={memberRel}
-                    onChange={setMemberRel}
-                    label="Relationship"
-                  />
+          {/* Card 2: Home Gear & Protection (2x2 Grid + Collapsible More) */}
+          <section
+            aria-labelledby="home-gear-heading"
+            className="space-y-4 rounded-3xl border border-line bg-card p-5 sm:p-6"
+          >
+            <div>
+              <div className="flex items-center gap-2">
+                <Shield className="h-4 w-4 text-accent-text" />
+                <h2
+                  id="home-gear-heading"
+                  className="font-display text-lg font-bold text-ink"
+                >
+                  Home Gear &amp; Protection
+                </h2>
+              </div>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                Toggle what you already have at home so guidance fits your
+                tools.
+              </p>
+            </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label
-                        htmlFor="member-name"
-                        className="block text-xs font-medium text-slate-300"
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {[
+                {
+                  key: 'hepa',
+                  label: 'HEPA Air Purifier',
+                  detail: 'Scrubs indoor PM2.5 after brief ventilation',
+                  active: activeTuning.hasPurifier,
+                  Icon: Fan,
+                  onToggle: () => toggleIndoorDevice('hepa_purifier'),
+                },
+                {
+                  key: 'n95',
+                  label: 'N95 Masks',
+                  detail: 'Filters fine particles during bad commutes',
+                  active: activeTuning.hasN95,
+                  Icon: ShieldCheck,
+                  onToggle: () => togglePersonalGear('n95_ffp2_mask'),
+                },
+                {
+                  key: 'car_ac',
+                  label: 'Car AC Recirculate',
+                  detail: 'Blocks roadside exhaust in traffic',
+                  active: activeTuning.hasCarRecirc,
+                  Icon: Car,
+                  onToggle: () => togglePersonalGear('car_hepa_filter'),
+                },
+                {
+                  key: 'humidifier',
+                  label: 'Heater / Humidifier',
+                  detail: 'Guides winter dry-air & indoor heating safety',
+                  active: activeTuning.hasHumidifier,
+                  Icon: Wind,
+                  onToggle: () => toggleIndoorDevice('humidifier'),
+                },
+              ].map((card) => {
+                const Icon = card.Icon;
+                return (
+                  <button
+                    key={card.key}
+                    type="button"
+                    aria-pressed={card.active}
+                    onClick={card.onToggle}
+                    className={`flex items-start justify-between gap-3 rounded-2xl border p-4 text-left transition ${
+                      card.active
+                        ? 'border-accent bg-accent/10'
+                        : 'border-line bg-elevated/50 hover:border-ink-muted/40'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
+                          card.active
+                            ? 'border-accent/40 bg-accent text-accent-ink'
+                            : 'border-line bg-card text-ink-muted'
+                        }`}
                       >
-                        Name
-                      </label>
-                      <input
-                        id="member-name"
-                        type="text"
-                        value={memberName}
-                        onChange={(e) => setMemberName(e.target.value)}
-                        placeholder="e.g. Kabir"
-                        className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                      />
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <p className="text-sm font-bold text-ink">
+                          {card.label}
+                        </p>
+                        <p className="mt-0.5 text-xs text-ink-muted">
+                          {card.detail}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <label
-                        htmlFor="member-age-group"
-                        className="block text-xs font-medium text-slate-300"
-                      >
-                        Age group
-                      </label>
-                      <select
-                        id="member-age-group"
-                        value={memberAgeGroup}
-                        onChange={(e) =>
-                          setMemberAgeGroup(e.target.value as AgeGroupType)
-                        }
-                        className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                      >
-                        <option value="infant">Infant (0–2)</option>
-                        <option value="child">Child (3–12)</option>
-                        <option value="teen">Teen (13–17)</option>
-                        <option value="adult">Adult (18–59)</option>
-                        <option value="senior">Senior (60+)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="member-role"
-                        className="block text-xs font-medium text-slate-300"
-                      >
-                        Daily role
-                      </label>
-                      <select
-                        id="member-role"
-                        value={memberRole}
-                        onChange={(e) =>
-                          setMemberRole(e.target.value as DailyRoleType)
-                        }
-                        className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                      >
-                        <option value="office_commuter">Office commuter</option>
-                        <option value="school_student">School student</option>
-                        <option value="infant_toddler">
-                          Infant / Toddler (Home or Daycare)
-                        </option>
-                        <option value="wfh">Work from home</option>
-                        <option value="outdoor_worker">Outdoor worker</option>
-                        <option value="runner_athlete">Runner / athlete</option>
-                        <option value="homemaker">Homemaker</option>
-                        <option value="retired">Retired</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="member-commute"
-                        className="block text-xs font-medium text-slate-300"
-                      >
-                        Commute mode
-                      </label>
-                      <select
-                        id="member-commute"
-                        value={memberCommute}
-                        onChange={(e) =>
-                          setMemberCommute(e.target.value as MemberCommuteType)
-                        }
-                        className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                      >
-                        <option value="none">None / minimal</option>
-                        <option value="two_wheeler">Two-wheeler</option>
-                        <option value="auto_rickshaw">
-                          Auto-rickshaw / Open-air cab
-                        </option>
-                        <option value="car_ac">Car (AC)</option>
-                        <option value="public_transit">Public transit</option>
-                        <option value="school_bus">School bus</option>
-                        <option value="walk_cycle">Walk / cycle</option>
-                      </select>
-                    </div>
-                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2 self-end rounded-xl border border-white/10 bg-slate-900/60 px-3 py-2 text-xs text-slate-200 sm:col-span-2">
-                      <input
-                        id="member-open-transit"
-                        type="checkbox"
-                        checked={memberOpenTransit}
-                        onChange={(e) => setMemberOpenTransit(e.target.checked)}
-                        className="h-4 w-4 rounded border-white/20 bg-slate-950 text-teal-400"
-                      />
-                      <span>Open to public transit suggestions</span>
-                    </label>
-                  </div>
-
-                  <div>
-                    <span className="block text-xs font-medium text-slate-300">
-                      Health sensitivities
+                    <span
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                        card.active
+                          ? 'border-accent bg-accent text-accent-ink'
+                          : 'border-line bg-card text-transparent'
+                      }`}
+                    >
+                      <Check className="h-3 w-3" />
                     </span>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {CONDITION_OPTIONS.map((opt) => {
-                        const active = memberConditions.includes(opt.value);
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Collapsible More Equipment & Custom Gear */}
+            <div className="border-t border-line pt-3">
+              <button
+                type="button"
+                aria-expanded={showMoreGear}
+                onClick={() => setShowMoreGear((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-text hover:underline"
+              >
+                {showMoreGear ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {showMoreGear
+                    ? 'Hide additional indoor equipment & cooking sources'
+                    : 'More indoor devices, cooking & custom gear'}
+                </span>
+              </button>
+
+              {showMoreGear && (
+                <div className="mt-4 space-y-4">
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-ink-muted">
+                      Additional indoor gear
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {INDOOR_DEVICE_OPTIONS.map((opt) => {
+                        const active =
+                          draft.home_gear.indoor_devices.includes(opt.value);
                         return (
                           <button
                             key={opt.value}
                             type="button"
-                            onClick={() => toggleMemberCondition(opt.value)}
-                            className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-medium ${
+                            aria-pressed={active}
+                            onClick={() => toggleIndoorDevice(opt.value)}
+                            className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                               active
-                                ? 'border-teal-400 bg-teal-400/20 text-teal-200'
-                                : 'border-white/10 text-slate-300'
+                                ? 'border-accent bg-accent/15 text-accent-text'
+                                : 'border-line bg-elevated text-ink-muted hover:text-ink'
                             }`}
                           >
                             {opt.label}
@@ -1083,483 +1064,342 @@ export function HouseholdView({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleAddMember}
-                    disabled={memberName.trim() === ''}
-                    className="min-h-[40px] rounded-xl border border-teal-400/40 bg-teal-400/15 px-3.5 py-2 text-xs font-semibold text-teal-200 hover:bg-teal-400/25 disabled:opacity-40"
-                  >
-                    + Add member
-                  </button>
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-ink-muted">
+                      Additional personal protection
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PERSONAL_GEAR_OPTIONS.map((opt) => {
+                        const active = draft.home_gear.personal_gear.includes(
+                          opt.value,
+                        );
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => togglePersonalGear(opt.value)}
+                            className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                              active
+                                ? 'border-accent bg-accent/15 text-accent-text'
+                                : 'border-line bg-elevated text-ink-muted hover:text-ink'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-ink-muted">
+                      Cooking &amp; heating sources
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {HEATING_COOKING_OPTIONS.map((opt) => {
+                        const active =
+                          draft.home_gear.heating_cooking.includes(opt.value);
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => toggleHeatingCooking(opt.value)}
+                            className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                              active
+                                ? 'border-accent bg-accent/15 text-accent-text'
+                                : 'border-line bg-elevated text-ink-muted hover:text-ink'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="custom-gear-input"
+                      className="block text-xs font-medium text-ink-muted"
+                    >
+                      Custom gear
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        id="custom-gear-input"
+                        type="text"
+                        value={customGearInput}
+                        onChange={(e) => setCustomGearInput(e.target.value)}
+                        placeholder="e.g. Bedroom HEPA, Living room monitor"
+                        className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCustomGear}
+                        className="shrink-0 rounded-xl border border-line bg-elevated px-3.5 py-2 text-xs font-semibold text-ink hover:border-accent/50"
+                      >
+                        Add gear
+                      </button>
+                    </div>
+                    {draft.home_gear.custom_items.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {draft.home_gear.custom_items.map((item) => (
+                          <span
+                            key={item}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-elevated px-2.5 py-1 text-xs text-ink"
+                          >
+                            {item}
+                            <button
+                              type="button"
+                              aria-label={`Remove ${item}`}
+                              onClick={() => handleRemoveCustomGear(item)}
+                              className="text-ink-muted hover:text-rose-500"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
-          )}
+          </section>
 
-          {activeTab === 'gear' && (
-            <div className="space-y-5">
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Indoor air &amp; climate
-                </h3>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {INDOOR_DEVICE_OPTIONS.map((item) => {
-                    const active = draft.home_gear.indoor_devices.includes(
-                      item.value,
-                    );
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => toggleIndoorDevice(item.value)}
-                        aria-pressed={active}
-                        className={`min-h-[42px] rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
-                          active
-                            ? 'border-teal-400 bg-teal-400/15 text-teal-200'
-                            : 'border-white/10 bg-slate-950/50 text-slate-300 hover:border-white/25'
-                        }`}
-                      >
-                        {active ? 'Using ' : '+ '}
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
+          {/* Card 3: Pets */}
+          <section
+            aria-labelledby="pets-heading"
+            className="space-y-3 rounded-3xl border border-line bg-card p-5 sm:p-6"
+          >
+            <div className="flex items-center gap-2">
+              <PawPrint className="h-4 w-4 text-accent-text" />
+              <h2
+                id="pets-heading"
+                className="font-display text-lg font-bold text-ink"
+              >
+                Pets
+              </h2>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Pets at home"
+              className="flex flex-wrap gap-2"
+            >
+              {PET_CARDS.map((pet) => {
+                const active = (draft.lifestyle.pets ?? []).includes(pet.value);
+                return (
+                  <button
+                    key={pet.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => togglePet(pet.value)}
+                    className={`inline-flex min-h-[38px] items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold transition ${
+                      active
+                        ? 'border-accent bg-accent/15 text-accent-text'
+                        : 'border-line bg-elevated text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    <Dog className="h-3.5 w-3.5" />
+                    <span>{pet.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <p className="text-xs leading-relaxed text-ink-muted">
+              Particulates and exhaust settle close to street level; dogs, cats,
+              and birds benefit from shorter curb walks during high-smog hours
+              and clean indoor resting zones.
+            </p>
+          </section>
+
+          {/* Card 4: Daily Check-In & 7-Day Exposure Memory */}
+          <ExposureMemoryCard
+            userId={userId}
+            conditions={conditions}
+            memory={memory}
+            isAuthenticated={isAuthenticated}
+            onCheckInSuccess={onCheckInSuccess}
+          />
+        </div>
+      </div>
+
+      {/* Add Person Modal / Bottom Sheet (zero native <select> elements) */}
+      {isAddPersonOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-person-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setIsAddPersonOpen(false);
+            }
+          }}
+        >
+          <div className="max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-line bg-card p-5 text-ink shadow-2xl sm:rounded-3xl sm:p-6">
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line sm:hidden" />
+
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <HeartPulse className="h-4 w-4 text-accent-text" />
+                <h2
+                  id="add-person-title"
+                  className="font-display text-lg font-bold text-ink"
+                >
+                  Add family member
+                </h2>
               </div>
+              <button
+                type="button"
+                aria-label="Close add person modal"
+                onClick={() => setIsAddPersonOpen(false)}
+                className="rounded-xl border border-line bg-elevated p-1.5 text-ink-muted hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Personal protection
-                </h3>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {PERSONAL_GEAR_OPTIONS.map((item) => {
-                    const active = draft.home_gear.personal_gear.includes(
-                      item.value,
-                    );
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => togglePersonalGear(item.value)}
-                        aria-pressed={active}
-                        className={`min-h-[42px] rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
-                          active
-                            ? 'border-teal-400 bg-teal-400/15 text-teal-200'
-                            : 'border-white/10 bg-slate-950/50 text-slate-300 hover:border-white/25'
-                        }`}
-                      >
-                        {active ? 'Using ' : '+ '}
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Indoor Sources, Cooking &amp; Heating
-                </h3>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {HEATING_COOKING_OPTIONS.map((item) => {
-                    const active = draft.home_gear.heating_cooking.includes(
-                      item.value,
-                    );
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => toggleHeatingCooking(item.value)}
-                        aria-pressed={active}
-                        className={`min-h-[42px] rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
-                          active
-                            ? 'border-teal-400 bg-teal-400/15 text-teal-200'
-                            : 'border-white/10 bg-slate-950/50 text-slate-300 hover:border-white/25'
-                        }`}
-                      >
-                        {active ? 'Using ' : '+ '}
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
+            <div className="mt-4 space-y-4">
               <div>
                 <label
-                  htmlFor="custom-gear-input"
-                  className="block text-xs font-semibold uppercase tracking-wider text-slate-400"
+                  htmlFor="member-name"
+                  className="block text-xs font-medium text-ink-muted"
                 >
-                  Custom equipment
+                  Name or nickname
                 </label>
-                <div className="mt-2 flex gap-2">
-                  <input
-                    id="custom-gear-input"
-                    type="text"
-                    value={customGearInput}
-                    onChange={(e) => setCustomGearInput(e.target.value)}
-                    placeholder="e.g. Bedroom Dyson"
-                    className="min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-1.5 text-sm text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddCustomGear}
-                    className="min-h-[44px] shrink-0 rounded-xl border border-white/15 px-3.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10"
-                  >
-                    Add gear
-                  </button>
-                </div>
-                {draft.home_gear.custom_items.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {draft.home_gear.custom_items.map((item) => (
-                      <span
-                        key={item}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-teal-400/30 bg-teal-400/10 px-3 py-1 text-xs text-teal-200"
-                      >
-                        {item}
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveCustomGear(item)}
-                          aria-label={`Remove ${item}`}
-                          className="text-slate-300 hover:text-rose-400"
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'lifestyle' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="setup-work-mode"
-                    className="block text-xs font-medium text-slate-300"
-                  >
-                    Work mode
-                  </label>
-                  <select
-                    id="setup-work-mode"
-                    value={draft.lifestyle.work_mode}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        lifestyle: {
-                          ...prev.lifestyle,
-                          work_mode: e.target.value as WorkModeType,
-                        },
-                      }))
-                    }
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white"
-                  >
-                    <option value="office">Office</option>
-                    <option value="hybrid">Hybrid</option>
-                    <option value="wfh">Work from home</option>
-                    <option value="field_outdoor">Field / outdoor</option>
-                    <option value="student">Student</option>
-                    <option value="homemaker">Homemaker</option>
-                  </select>
-                </div>
-                <div>
-                  <label
-                    htmlFor="setup-commute-mode"
-                    className="block text-xs font-medium text-slate-300"
-                  >
-                    Commute mode
-                  </label>
-                  <select
-                    id="setup-commute-mode"
-                    value={draft.lifestyle.commute_mode}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        lifestyle: {
-                          ...prev.lifestyle,
-                          commute_mode: e.target.value as CommuteModeType,
-                        },
-                      }))
-                    }
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white"
-                  >
-                    <option value="none">None / minimal</option>
-                    <option value="two_wheeler">Two-wheeler</option>
-                    <option value="auto_rickshaw">
-                      Auto-rickshaw / Open-air cab
-                    </option>
-                    <option value="car_ac">Car (AC)</option>
-                    <option value="public_transit">Public transit</option>
-                    <option value="walk_cycle">Walk / cycle</option>
-                  </select>
-                </div>
-                <div>
-                  <label
-                    htmlFor="setup-wake-time"
-                    className="block text-xs font-medium text-slate-300"
-                  >
-                    Wake time
-                  </label>
-                  <input
-                    id="setup-wake-time"
-                    type="time"
-                    value={draft.lifestyle.wake_time}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        lifestyle: {
-                          ...prev.lifestyle,
-                          wake_time: e.target.value,
-                        },
-                      }))
-                    }
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="setup-sleep-time"
-                    className="block text-xs font-medium text-slate-300"
-                  >
-                    Sleep time
-                  </label>
-                  <input
-                    id="setup-sleep-time"
-                    type="time"
-                    value={draft.lifestyle.sleep_time}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        lifestyle: {
-                          ...prev.lifestyle,
-                          sleep_time: e.target.value,
-                        },
-                      }))
-                    }
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white"
-                  />
-                </div>
+                <input
+                  id="member-name"
+                  type="text"
+                  maxLength={50}
+                  value={memberName}
+                  onChange={(e) => setMemberName(e.target.value)}
+                  placeholder="e.g. Ananya, Dad, Aarav"
+                  className="mt-1 min-h-[42px] w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none"
+                />
               </div>
 
-              {draft.lifestyle.activities.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Daily activities ({draft.lifestyle.activities.length}/8)
-                  </h3>
-                  <div className="space-y-2">
-                    {draft.lifestyle.activities.map((act) => (
-                      <div
-                        key={act.id}
-                        className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-slate-950/60 p-3"
-                      >
-                        <div>
-                          <p className="text-sm font-semibold text-white">
-                            {act.name}
-                          </p>
-                          <p className="text-xs text-slate-400">
-                            {act.preferred_time} · {act.duration_min} min ·{' '}
-                            {act.intensity} ·{' '}
-                            {act.outdoor ? 'Outdoor' : 'Indoor'}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveActivity(act.id)}
-                          className="min-h-[36px] rounded-lg border border-rose-500/30 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <RelationshipPicker value={memberRel} onChange={setMemberRel} />
 
-              <div className="space-y-3 rounded-2xl border border-white/10 bg-slate-950/50 p-4">
-                <h3 className="text-sm font-semibold text-white">
-                  Add regular activity
-                </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="act-name"
-                      className="block text-xs font-medium text-slate-300"
-                    >
-                      Activity name
-                    </label>
-                    <input
-                      id="act-name"
-                      type="text"
-                      value={actName}
-                      onChange={(e) => setActName(e.target.value)}
-                      placeholder="e.g. Morning Run"
-                      className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="act-time"
-                      className="block text-xs font-medium text-slate-300"
-                    >
-                      Preferred time
-                    </label>
-                    <input
-                      id="act-time"
-                      type="time"
-                      value={actTime}
-                      onChange={(e) => setActTime(e.target.value)}
-                      className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="act-duration"
-                      className="block text-xs font-medium text-slate-300"
-                    >
-                      Duration (minutes)
-                    </label>
-                    <input
-                      id="act-duration"
-                      type="number"
-                      min={5}
-                      max={480}
-                      value={actDuration}
-                      onChange={(e) => setActDuration(Number(e.target.value))}
-                      className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="act-intensity"
-                      className="block text-xs font-medium text-slate-300"
-                    >
-                      Intensity
-                    </label>
-                    <select
-                      id="act-intensity"
-                      value={actIntensity}
-                      onChange={(e) =>
-                        setActIntensity(
-                          e.target.value as 'low' | 'moderate' | 'high',
-                        )
-                      }
-                      className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                    >
-                      <option value="low">Low</option>
-                      <option value="moderate">Moderate</option>
-                      <option value="high">High</option>
-                    </select>
-                  </div>
-                </div>
-                <label className="flex items-center gap-2 text-xs text-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={actOutdoor}
-                    onChange={(e) => setActOutdoor(e.target.checked)}
-                    className="h-4 w-4 rounded border-white/20 bg-slate-900 text-teal-400"
-                  />
-                  Performed outdoors
-                </label>
-                <button
-                  type="button"
-                  onClick={handleAddActivity}
-                  disabled={actName.trim() === ''}
-                  className="min-h-[40px] rounded-xl border border-teal-400/40 bg-teal-400/15 px-3.5 py-2 text-xs font-semibold text-teal-200 hover:bg-teal-400/25 disabled:opacity-40"
+              {/* Age group chip grid (custom, no native select) */}
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-ink-muted">
+                  Age group
+                </span>
+                <div
+                  role="group"
+                  aria-label="Age group"
+                  className="flex flex-wrap gap-2"
                 >
-                  + Add activity
-                </button>
+                  {AGE_GROUP_OPTIONS.map((opt) => {
+                    const selected = memberAgeGroup === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setMemberAgeGroup(opt.value)}
+                        className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                          selected
+                            ? 'border-accent bg-accent/15 text-accent-text'
+                            : 'border-line bg-elevated text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Commute mode chip grid (custom, no native select) */}
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-ink-muted">
+                  Commute mode
+                </span>
+                <div
+                  role="group"
+                  aria-label="Commute mode"
+                  className="flex flex-wrap gap-2"
+                >
+                  {COMMUTE_OPTIONS.map((opt) => {
+                    const selected = memberCommute === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setMemberCommute(opt.value)}
+                        className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                          selected
+                            ? 'border-accent bg-accent/15 text-accent-text'
+                            : 'border-line bg-elevated text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Multi-select Sensitivities */}
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-ink-muted">
+                  Sensitivities &amp; health focus
+                </span>
+                <div
+                  role="group"
+                  aria-label="Sensitivities"
+                  className="flex flex-wrap gap-1.5"
+                >
+                  {CONDITION_OPTIONS.map((opt) => {
+                    const active = memberConditions.includes(opt.value);
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleMemberCondition(opt.value)}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                          active
+                            ? 'border-accent bg-accent/15 text-accent-text'
+                            : 'border-line bg-elevated text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          )}
 
-          {activeTab === 'checkin' && (
-            <ExposureMemoryCard
-              userId={userId}
-              isAuthenticated={isAuthenticated}
-              conditions={conditions}
-              memory={memory}
-              onCheckInSuccess={onCheckInSuccess}
-            />
-          )}
-
-          {activeTab !== 'checkin' && (
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
-              <div className="text-xs">
-                {saveNotice !== '' && (
-                  <span className="text-emerald-300">{saveNotice}</span>
-                )}
-                {errorMessage !== '' && (
-                  <span className="text-rose-400">{errorMessage}</span>
-                )}
-              </div>
+            <div className="mt-5 flex items-center justify-end gap-2 border-t border-line pt-4">
               <button
                 type="button"
-                onClick={() => void handleSave()}
-                disabled={isSaving}
-                className="min-h-[44px] rounded-xl bg-teal-400 px-5 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-teal-300 disabled:opacity-50"
+                onClick={() => setIsAddPersonOpen(false)}
+                className="rounded-xl border border-line bg-elevated px-4 py-2 text-xs font-semibold text-ink-muted hover:text-ink"
               >
-                {isSaving ? 'Saving...' : 'Save setup & refresh plan'}
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={memberName.trim() === ''}
+                onClick={handleAddMember}
+                className="inline-flex items-center gap-1 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-accent-ink transition hover:opacity-90 disabled:opacity-45"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>+ Add member</span>
               </button>
             </div>
-          )}
-        </div>
-      </section>
-
-      <section
-        aria-labelledby="account-prefs-heading"
-        className="surface-card rounded-3xl border border-white/[0.08] bg-slate-900/70 p-5 backdrop-blur-xl sm:p-6"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h3
-              id="account-prefs-heading"
-              className="text-base font-semibold text-white"
-            >
-              Account &amp; preferences
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-400">
-              {isAuthenticated
-                ? `Signed in as ${userDisplayName ?? 'Google user'} · Synced across devices`
-                : 'Using guest mode · Data is stored on this device'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onOpenProfileDrawer}
-              className="min-h-[40px] rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10"
-            >
-              Profile &amp; preferences
-            </button>
-
-            {isAuthEnabled && !isAuthenticated && (
-              <button
-                type="button"
-                onClick={() => void signInWithGoogle()}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-slate-200"
-              >
-                <LogIn aria-hidden="true" className="h-3.5 w-3.5" />
-                <span>Sign in with Google</span>
-              </button>
-            )}
-
-            {isAuthEnabled && isAuthenticated && (
-              <button
-                type="button"
-                onClick={() => void signOutUser()}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-500/30 px-3.5 py-2 text-xs font-medium text-rose-300 transition hover:bg-rose-500/15"
-              >
-                <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
-                <span>Sign out</span>
-              </button>
-            )}
           </div>
         </div>
-      </section>
+      )}
     </div>
   );
 }
