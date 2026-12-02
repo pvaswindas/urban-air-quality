@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppShell } from './components/AppShell';
 import { AssistantDrawer } from './components/AssistantDrawer';
-import { type AppView, DesktopNav } from './components/DesktopNav';
-import { MobileNav } from './components/MobileNav';
+import { LocationSwitcherSheet } from './components/LocationSwitcherSheet';
 import { PlacesModal } from './components/PlacesModal';
 import { ProfileDrawer } from './components/ProfileDrawer';
 import { SetupModal } from './components/SetupModal';
-import { TopBar } from './components/TopBar';
 import {
   WelcomeFlow,
   type WelcomeCompletionPayload,
 } from './components/WelcomeFlow';
 import {
+  createSavedPlace,
   deleteSavedAssistantPlan,
   fetchAccountMe,
   fetchMemory,
@@ -46,7 +46,7 @@ import type {
   TimelineResponse,
   UserSetup,
 } from './types/conditions';
-import type { LocationTarget, UserProfile } from './types/profile';
+import type { AppView, LocationTarget, UserProfile } from './types/profile';
 import { ContactView } from './views/ContactView';
 import { DayPlanView } from './views/DayPlanView';
 import { HouseholdView } from './views/HouseholdView';
@@ -54,11 +54,15 @@ import { LandingView } from './views/LandingView';
 import { NotFoundView } from './views/NotFoundView';
 import { PlacesView } from './views/PlacesView';
 import { PrivacyView } from './views/PrivacyView';
+import { ProfileView } from './views/ProfileView';
 import { TermsView } from './views/TermsView';
 import { TodayView } from './views/TodayView';
 
-function parseHashView(): AppView {
+function parseCurrentView(): AppView {
   const path = window.location.pathname;
+  if (path === '/profile') {
+    return 'profile';
+  }
   if (path !== '/' && path !== '/index.html') {
     return 'not_found';
   }
@@ -70,6 +74,7 @@ function parseHashView(): AppView {
     raw === 'plan' ||
     raw === 'places' ||
     raw === 'household' ||
+    raw === 'profile' ||
     raw === 'privacy' ||
     raw === 'terms' ||
     raw === 'contact'
@@ -77,16 +82,6 @@ function parseHashView(): AppView {
     return raw;
   }
   return 'not_found';
-}
-
-function getAmbientGlowClass(naqiIndex: number | undefined): string {
-  if (naqiIndex === undefined || naqiIndex <= 100) {
-    return 'from-teal-500/15 via-slate-950 to-slate-950';
-  }
-  if (naqiIndex <= 200) {
-    return 'from-amber-500/15 via-slate-950 to-slate-950';
-  }
-  return 'from-rose-600/20 via-slate-950 to-slate-950';
 }
 
 function getTargetHeading(
@@ -132,8 +127,8 @@ function resolveDisplayCityName(
 }
 
 /**
- * Root VayuSaathi 4-view Multi-Page Assistant Shell with adaptive solo/household
- * navigation, URL hash routing, and zero-default onboarding gate.
+ * Root VayuSaathi application shell with multi-theme support, responsive navigation,
+ * global location search, AI assistant FAB + drawer, and `/profile` route.
  */
 export function App(): JSX.Element {
   const { activeUserId, authReady, getAuthHeaders } = useAuth();
@@ -147,7 +142,9 @@ export function App(): JSX.Element {
     () => initialSaved === null,
   );
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
-  const [activeView, setActiveView] = useState<AppView>(() => parseHashView());
+  const [activeView, setActiveView] = useState<AppView>(() =>
+    parseCurrentView(),
+  );
   const [dayType, setDayType] = useState<PlanDayType>(() => {
     const day = new Date().getDay();
     return day === 0 || day === 6 ? 'weekend' : 'weekday';
@@ -159,6 +156,8 @@ export function App(): JSX.Element {
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const [isPlacesOpen, setIsPlacesOpen] = useState<boolean>(false);
   const [isSetupOpen, setIsSetupOpen] = useState<boolean>(false);
+  const [isLocationSearchOpen, setIsLocationSearchOpen] =
+    useState<boolean>(false);
   const [isAssistantOpen, setIsAssistantOpen] = useState<boolean>(false);
   const [assistantInitialPrompt, setAssistantInitialPrompt] = useState<
     string | null
@@ -170,6 +169,9 @@ export function App(): JSX.Element {
   const [accountSetup, setAccountSetup] = useState<UserSetup | null>(null);
   const [timeline, setTimeline] = useState<TimelineResponse | null>(null);
   const [isTimelineLoading, setIsTimelineLoading] = useState<boolean>(false);
+  const [isSearchPreview, setIsSearchPreview] = useState<boolean>(false);
+  const [isSavingPreviewPlace, setIsSavingPreviewPlace] =
+    useState<boolean>(false);
 
   const [activeTarget, setActiveTarget] = useState<LocationTarget | null>(
     () => {
@@ -210,29 +212,87 @@ export function App(): JSX.Element {
   const lastWatchCheckAtRef = useRef<number>(0);
 
   useEffect(() => {
-    const onHashChange = (): void => {
-      setActiveView(parseHashView());
+    const onRouteChange = (): void => {
+      setActiveView(parseCurrentView());
       window.scrollTo({ top: 0, behavior: 'auto' });
     };
-    window.addEventListener('hashchange', onHashChange);
+    window.addEventListener('hashchange', onRouteChange);
+    window.addEventListener('popstate', onRouteChange);
     return () => {
-      window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('hashchange', onRouteChange);
+      window.removeEventListener('popstate', onRouteChange);
     };
   }, []);
 
   const handleSelectView = useCallback((view: AppView): void => {
     setActiveView(view);
-    const targetHash = `#${view}`;
-    if (
-      window.location.pathname !== '/' &&
-      window.location.pathname !== '/index.html'
-    ) {
-      window.history.replaceState(null, '', `/${targetHash}`);
-    } else if (window.location.hash !== targetHash) {
-      window.location.hash = targetHash;
+    if (view === 'profile') {
+      if (window.location.pathname !== '/profile') {
+        window.history.pushState(null, '', '/profile');
+      }
+    } else {
+      const targetHash = `#${view}`;
+      if (
+        window.location.pathname !== '/' &&
+        window.location.pathname !== '/index.html'
+      ) {
+        window.history.pushState(null, '', `/${targetHash}`);
+      } else if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
+      }
     }
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (
+        event.key !== '/' ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (target !== null) {
+        const tag = target.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target.isContentEditable
+        ) {
+          return;
+        }
+      }
+      if (
+        showLanding ||
+        showOnboarding ||
+        isLocationSearchOpen ||
+        isAssistantOpen ||
+        isDrawerOpen ||
+        isPlacesOpen ||
+        isSetupOpen
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setIsLocationSearchOpen(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [
+    isAssistantOpen,
+    isDrawerOpen,
+    isLocationSearchOpen,
+    isPlacesOpen,
+    isSetupOpen,
+    showLanding,
+    showOnboarding,
+  ]);
 
   const fetchPlanFor = useCallback(
     async (target: LocationTarget, activeProfile: UserProfile): Promise<void> => {
@@ -297,7 +357,7 @@ export function App(): JSX.Element {
         }
       }
     },
-    [userId, dayType, getAuthHeaders],
+    [dayType, getAuthHeaders],
   );
 
   useEffect(() => {
@@ -422,12 +482,19 @@ export function App(): JSX.Element {
 
   const handleExploreCity = (city: string): void => {
     setGpsFallbackNotice(null);
+    setIsSearchPreview(true);
     setActiveTarget({ kind: 'explore', city, label: city });
-    handleSelectView('today');
+    if (
+      activeView !== 'today' &&
+      activeView !== 'plan'
+    ) {
+      handleSelectView('today');
+    }
   };
 
   const handleExploreLocation = (candidate: LocationCandidate): void => {
     setGpsFallbackNotice(null);
+    setIsSearchPreview(true);
     const label =
       candidate.admin1 !== null && candidate.admin1.trim() !== ''
         ? `${candidate.name}, ${candidate.admin1}`
@@ -439,11 +506,17 @@ export function App(): JSX.Element {
       lon: candidate.lon,
       label,
     });
-    handleSelectView('today');
+    if (
+      activeView !== 'today' &&
+      activeView !== 'plan'
+    ) {
+      handleSelectView('today');
+    }
   };
 
   const handleSelectSavedPlace = (place: SavedPlace): void => {
     setGpsFallbackNotice(null);
+    setIsSearchPreview(false);
     setActiveTarget({ kind: 'saved_place', place });
     handleSelectView('today');
   };
@@ -454,6 +527,7 @@ export function App(): JSX.Element {
       const lon = Number(rawLon.toFixed(5));
       lastLiveCoordsRef.current = { lat, lon, checkedAt: Date.now() };
       setGpsFallbackNotice(null);
+      setIsSearchPreview(false);
       setErrorMessage('');
       void reverseGeocode(lat, lon)
         .then((rev) => {
@@ -489,6 +563,7 @@ export function App(): JSX.Element {
   const handleSilentGpsFallback = useCallback((): void => {
     setIsLoading(false);
     setErrorMessage('');
+    setIsSearchPreview(false);
     const defaultPlace =
       savedPlaces.find((p) => p.is_default) ?? savedPlaces[0];
     if (defaultPlace !== undefined) {
@@ -608,23 +683,51 @@ export function App(): JSX.Element {
       navigator.geolocation.clearWatch(watchId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [activeTarget?.kind, activeTarget?.kind === 'live' ? activeTarget.lat : 0, activeTarget?.kind === 'live' ? activeTarget.lon : 0, applyLivePosition]);
+  }, [
+    activeTarget?.kind,
+    activeTarget?.kind === 'live' ? activeTarget.lat : 0,
+    activeTarget?.kind === 'live' ? activeTarget.lon : 0,
+    applyLivePosition,
+  ]);
 
-  const handleReturnFromExplore = (): void => {
-    const defaultPlace =
-      savedPlaces.find((p) => p.is_default) ?? savedPlaces[0];
-    if (defaultPlace !== undefined) {
-      setActiveTarget({ kind: 'saved_place', place: defaultPlace });
-    } else if ('geolocation' in navigator) {
-      handleUseGeolocation();
-    } else if (profile.homeCity.trim() !== '') {
-      setActiveTarget({
-        kind: 'explore',
-        city: profile.homeCity,
-        lat: profile.homeLat,
-        lon: profile.homeLon,
-        label: profile.homeCity,
+  const handleSavePreviewPlace = async (): Promise<void> => {
+    if (activeTarget?.kind !== 'explore' || isSavingPreviewPlace) {
+      return;
+    }
+    const lat = activeTarget.lat ?? plan?.conditions.location.lat;
+    const lon = activeTarget.lon ?? plan?.conditions.location.lon;
+    if (lat === undefined || lon === undefined) {
+      handleSelectView('places');
+      return;
+    }
+    setIsSavingPreviewPlace(true);
+    try {
+      const headers = await getAuthHeaders();
+      const updated = await createSavedPlace(headers, {
+        label: activeTarget.city,
+        category: 'custom',
+        city: activeTarget.city,
+        area_name: plan?.conditions.location.area_name ?? null,
+        lat,
+        lon,
+        is_default: savedPlaces.length === 0,
       });
+      setSavedPlaces(updated);
+      const created =
+        updated.find(
+          (p) =>
+            p.city.toLowerCase() === activeTarget.city.toLowerCase() &&
+            Math.abs(p.lat - lat) < 0.01 &&
+            Math.abs(p.lon - lon) < 0.01,
+        ) ?? updated[updated.length - 1];
+      if (created !== undefined) {
+        setActiveTarget({ kind: 'saved_place', place: created });
+      }
+      setIsSearchPreview(false);
+    } catch {
+      handleSelectView('places');
+    } finally {
+      setIsSavingPreviewPlace(false);
     }
   };
 
@@ -642,6 +745,7 @@ export function App(): JSX.Element {
     setProfile(nextProfile);
     saveProfile(nextProfile);
     setIsDrawerOpen(false);
+    setIsSearchPreview(false);
     if (nextProfile.homeCity.trim() !== '') {
       setActiveTarget({
         kind: 'explore',
@@ -679,6 +783,7 @@ export function App(): JSX.Element {
     setSavedPlaces(payload.savedPlaces);
     setShowLanding(false);
     setShowOnboarding(false);
+    setIsSearchPreview(false);
     handleSelectView('today');
 
     if (payload.location.source === 'gps') {
@@ -723,6 +828,7 @@ export function App(): JSX.Element {
     const defaults = resetProfile();
     setProfile(defaults);
     setIsDrawerOpen(false);
+    setIsSearchPreview(false);
     setActiveTarget(null);
     setPlan(null);
     setShowLanding(false);
@@ -744,6 +850,7 @@ export function App(): JSX.Element {
   const handleTryLiveWithoutSetup = useCallback((): void => {
     setShowLanding(false);
     setShowOnboarding(false);
+    setIsSearchPreview(false);
     handleSelectView('today');
     if (activeTarget !== null) {
       return;
@@ -921,8 +1028,6 @@ export function App(): JSX.Element {
           },
         }
       : null;
-  const homePlace =
-    savedPlaces.find((p) => p.is_default) ?? savedPlaces[0] ?? null;
 
   const livingSetup = accountSetup?.lifestyle.living_setup ?? 'alone';
   const members = accountSetup?.members ?? [];
@@ -963,203 +1068,154 @@ export function App(): JSX.Element {
       ? getTargetHeading(activeTarget, conditions)
       : '';
 
+  const showAssistantFab =
+    activeTarget !== null &&
+    !isAssistantOpen &&
+    !isLocationSearchOpen &&
+    !isDrawerOpen &&
+    !isPlacesOpen &&
+    !isSetupOpen &&
+    !showOnboarding &&
+    !isStaticOrFallbackView;
+
   return (
-    <div
-      className={`min-h-screen flex bg-slate-950 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] ${getAmbientGlowClass(conditions?.naqi.index)} text-slate-100`}
-    >
-      <DesktopNav
+    <>
+      <AppShell
         activeView={activeView}
-        isSoloMode={isSoloMode}
+        displayName={profile.displayName}
         activeTarget={activeTarget}
-        onSelectView={handleSelectView}
-        onOpenLanding={handleOpenLanding}
-        onOpenProfile={() => setIsDrawerOpen(true)}
-      />
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar
-          displayName={profile.displayName}
-          savedPlaces={savedPlaces}
-          activeTarget={activeTarget}
-          isLoading={isLoading}
-          onExploreCity={handleExploreCity}
-          onExploreLocation={handleExploreLocation}
-          onSelectSavedPlace={handleSelectSavedPlace}
-          onUseGeolocation={handleUseGeolocation}
-          onOpenPlacesView={() => handleSelectView('places')}
-          onOpenLanding={handleOpenLanding}
-          onOpenProfile={() => setIsDrawerOpen(true)}
-        />
-
-        {isLoading && (
-          <div
-            aria-label="Loading updated air quality and routine"
-            className="h-1 w-full overflow-hidden bg-slate-900"
-          >
-            <div className="skeleton-shimmer h-full w-full bg-teal-400/60" />
-          </div>
-        )}
-
-        <main className="mx-auto w-full min-w-0 max-w-5xl flex-1 space-y-4 px-4 pt-3 pb-24 sm:space-y-6 sm:px-6 sm:pt-6 md:pb-12">
-          <div aria-live="polite" className="space-y-4 sm:space-y-6">
-            {errorMessage !== '' && (
-              <div
-                role="alert"
-                className="rounded-2xl border border-rose-500/40 bg-rose-950/60 p-4 text-sm text-rose-100"
-              >
-                {errorMessage}
-              </div>
-            )}
-
-            {activeView === 'privacy' ? (
-              <PrivacyView onGoToToday={() => handleSelectView('today')} />
-            ) : activeView === 'terms' ? (
-              <TermsView onGoToToday={() => handleSelectView('today')} />
-            ) : activeView === 'contact' ? (
-              <ContactView onGoToToday={() => handleSelectView('today')} />
-            ) : activeView === 'not_found' ? (
-              <NotFoundView onGoToToday={() => handleSelectView('today')} />
-            ) : isLoading && (plan === null || activeView === 'today') ? (
-              <div className="space-y-6">
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                  <div className="skeleton-shimmer h-64 rounded-2xl border border-white/10 lg:col-span-5" />
-                  <div className="skeleton-shimmer h-64 rounded-2xl border border-white/10 lg:col-span-7" />
-                </div>
-                <div className="skeleton-shimmer h-40 rounded-2xl border border-white/10" />
-                <div className="skeleton-shimmer h-56 rounded-2xl border border-white/10" />
-              </div>
-            ) : (
-              activeTarget !== null &&
-              conditions !== null &&
-              plan !== null && (
-                <>
-                  {activeView === 'today' && (
-                    <TodayView
-                      activeTarget={activeTarget}
-                      profile={profile}
-                      accountSetup={accountSetup}
-                      conditions={conditions}
-                      plan={plan}
-                      timeline={timeline}
-                      homePlace={homePlace}
-                      headingText={headingText}
-                      isSoloMode={isSoloMode}
-                      selectedMemberFilter={selectedMemberFilter}
-                      onSelectMemberFilter={setSelectedMemberFilter}
-                      onReturnFromExplore={handleReturnFromExplore}
-                      onOpenDayPlan={() => handleSelectView('plan')}
-                      onOpenAssistant={handleOpenAssistant}
-                      getAuthHeaders={getAuthHeaders}
-                    />
-                  )}
-
-                  {activeView === 'plan' && (
-                    <DayPlanView
-                      headingText={headingText}
-                      conditions={conditions}
-                      plan={plan}
-                      profile={profile}
-                      isSoloMode={isSoloMode}
-                      dayType={dayType}
-                      isLoading={isLoading}
-                      selectedMemberFilter={selectedMemberFilter}
-                      savedPlans={savedAssistantPlans}
-                      routines={
-                        (accountSetup?.lifestyle.activities.length ?? 0) > 0
-                          ? (accountSetup?.lifestyle.activities ?? [])
-                          : (profile.customRoutines ?? [])
-                      }
-                      householdMembers={accountSetup?.members ?? []}
-                      onChangeDayType={setDayType}
-                      onSelectMemberFilter={setSelectedMemberFilter}
-                      onUpdateRoutines={handleUpdateRoutines}
-                      onGoToHousehold={() => handleSelectView('household')}
-                      onOpenAssistant={handleOpenAssistant}
-                      onDeleteSavedPlan={(planId) =>
-                        void handleDeleteAssistantPlan(planId)
-                      }
-                    />
-                  )}
-
-                  {activeView === 'places' && (
-                    <PlacesView
-                      activeTarget={activeTarget}
-                      savedPlaces={savedPlaces}
-                      timeline={timeline}
-                      isTimelineLoading={isTimelineLoading}
-                      gpsFallbackNotice={gpsFallbackNotice}
-                      onUseGeolocation={handleUseGeolocation}
-                      onExploreLocation={handleExploreLocation}
-                      onSelectPlace={handleSelectSavedPlace}
-                      onPlacesChanged={setSavedPlaces}
-                    />
-                  )}
-
-                  {activeView === 'household' && (
-                    <HouseholdView
-                      initialSetup={accountSetup}
-                      savedPlaces={savedPlaces}
-                      profile={profile}
-                      conditions={conditions}
-                      memory={memory}
-                      userId={userId}
-                      isSoloMode={isSoloMode}
-                      onSavedSetup={handleSetupSaved}
-                      onCheckInSuccess={handleCheckInSuccess}
-                      onOpenProfileDrawer={() => setIsDrawerOpen(true)}
-                    />
-                  )}
-                </>
-              )
-            )}
-          </div>
-        </main>
-
-        <footer className="border-t border-white/[0.08] bg-slate-950/80 pb-20 md:pb-0">
-          <div className="mx-auto flex max-w-5xl flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <p className="text-xs leading-relaxed text-slate-400">
-              <strong className="font-semibold text-slate-200">
-                Not medical advice:
-              </strong>{' '}
-              VayuSaathi provides environmental and general wellness guidance
-              only. Consult a qualified doctor for active breathing symptoms,
-              pregnancy, young children, or chronic lung or heart conditions.
-            </p>
-            <nav
-              aria-label="Footer links"
-              className="flex shrink-0 items-center gap-4 text-xs text-slate-400"
-            >
-              <button
-                type="button"
-                onClick={() => handleSelectView('privacy')}
-                className="transition hover:text-teal-300"
-              >
-                Privacy
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectView('terms')}
-                className="transition hover:text-teal-300"
-              >
-                Terms
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectView('contact')}
-                className="transition hover:text-teal-300"
-              >
-                Contact
-              </button>
-            </nav>
-          </div>
-        </footer>
-      </div>
-
-      <MobileNav
-        activeView={activeView}
         isSoloMode={isSoloMode}
+        isLoading={isLoading}
+        isSearchPreview={isSearchPreview}
+        isSavingPreviewPlace={isSavingPreviewPlace}
+        isLocationSearchOpen={isLocationSearchOpen}
+        showAssistantFab={showAssistantFab}
         onSelectView={handleSelectView}
-      />
+        onOpenLocationSearch={() => setIsLocationSearchOpen(true)}
+        onOpenLanding={handleOpenLanding}
+        onSavePreviewPlace={() => void handleSavePreviewPlace()}
+        onReturnToLiveGps={handleUseGeolocation}
+        onOpenAssistant={() => handleOpenAssistant()}
+      >
+        <div aria-live="polite" className="space-y-4 sm:space-y-6">
+          {errorMessage !== '' && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-rose-500/40 bg-rose-500/15 p-4 text-sm text-ink"
+            >
+              {errorMessage}
+            </div>
+          )}
+
+          {activeView === 'privacy' ? (
+            <PrivacyView onGoToToday={() => handleSelectView('today')} />
+          ) : activeView === 'terms' ? (
+            <TermsView onGoToToday={() => handleSelectView('today')} />
+          ) : activeView === 'contact' ? (
+            <ContactView onGoToToday={() => handleSelectView('today')} />
+          ) : activeView === 'not_found' ? (
+            <NotFoundView onGoToToday={() => handleSelectView('today')} />
+          ) : activeView === 'profile' ? (
+            <ProfileView
+              profile={profile}
+              isSoloMode={isSoloMode}
+              memberCount={members.length}
+              onOpenHousehold={() => handleSelectView('household')}
+              onOpenProfileDrawer={() => setIsDrawerOpen(true)}
+            />
+          ) : isLoading && (plan === null || activeView === 'today') ? (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <div className="skeleton-shimmer h-64 rounded-2xl border border-line lg:col-span-5" />
+                <div className="skeleton-shimmer h-64 rounded-2xl border border-line lg:col-span-7" />
+              </div>
+              <div className="skeleton-shimmer h-40 rounded-2xl border border-line" />
+              <div className="skeleton-shimmer h-56 rounded-2xl border border-line" />
+            </div>
+          ) : (
+            activeTarget !== null &&
+            conditions !== null &&
+            plan !== null && (
+              <>
+                {activeView === 'today' && (
+                  <TodayView
+                    activeTarget={activeTarget}
+                    profile={profile}
+                    accountSetup={accountSetup}
+                    conditions={conditions}
+                    plan={plan}
+                    timeline={timeline}
+                    headingText={headingText}
+                    isSoloMode={isSoloMode}
+                    selectedMemberFilter={selectedMemberFilter}
+                    onSelectMemberFilter={setSelectedMemberFilter}
+                    onOpenDayPlan={() => handleSelectView('plan')}
+                    onOpenAssistant={handleOpenAssistant}
+                    getAuthHeaders={getAuthHeaders}
+                  />
+                )}
+
+                {activeView === 'plan' && (
+                  <DayPlanView
+                    headingText={headingText}
+                    conditions={conditions}
+                    plan={plan}
+                    profile={profile}
+                    isSoloMode={isSoloMode}
+                    dayType={dayType}
+                    isLoading={isLoading}
+                    selectedMemberFilter={selectedMemberFilter}
+                    savedPlans={savedAssistantPlans}
+                    routines={
+                      (accountSetup?.lifestyle.activities.length ?? 0) > 0
+                        ? (accountSetup?.lifestyle.activities ?? [])
+                        : (profile.customRoutines ?? [])
+                    }
+                    householdMembers={accountSetup?.members ?? []}
+                    onChangeDayType={setDayType}
+                    onSelectMemberFilter={setSelectedMemberFilter}
+                    onUpdateRoutines={handleUpdateRoutines}
+                    onGoToHousehold={() => handleSelectView('household')}
+                    onOpenAssistant={handleOpenAssistant}
+                    onDeleteSavedPlan={(planId) =>
+                      void handleDeleteAssistantPlan(planId)
+                    }
+                  />
+                )}
+
+                {activeView === 'places' && (
+                  <PlacesView
+                    activeTarget={activeTarget}
+                    savedPlaces={savedPlaces}
+                    timeline={timeline}
+                    isTimelineLoading={isTimelineLoading}
+                    gpsFallbackNotice={gpsFallbackNotice}
+                    onUseGeolocation={handleUseGeolocation}
+                    onExploreLocation={handleExploreLocation}
+                    onSelectPlace={handleSelectSavedPlace}
+                    onPlacesChanged={setSavedPlaces}
+                  />
+                )}
+
+                {activeView === 'household' && (
+                  <HouseholdView
+                    initialSetup={accountSetup}
+                    savedPlaces={savedPlaces}
+                    profile={profile}
+                    conditions={conditions}
+                    memory={memory}
+                    userId={userId}
+                    isSoloMode={isSoloMode}
+                    onSavedSetup={handleSetupSaved}
+                    onCheckInSuccess={handleCheckInSuccess}
+                    onOpenProfileDrawer={() => setIsDrawerOpen(true)}
+                  />
+                )}
+              </>
+            )
+          )}
+        </div>
+      </AppShell>
 
       {showOnboarding && !isStaticOrFallbackView && (
         <WelcomeFlow
@@ -1169,6 +1225,19 @@ export function App(): JSX.Element {
           onComplete={handleWelcomeComplete}
         />
       )}
+
+      <LocationSwitcherSheet
+        isOpen={isLocationSearchOpen}
+        savedPlaces={savedPlaces}
+        activeTarget={activeTarget}
+        isLoading={isLoading}
+        onClose={() => setIsLocationSearchOpen(false)}
+        onExploreCity={handleExploreCity}
+        onExploreLocation={handleExploreLocation}
+        onSelectSavedPlace={handleSelectSavedPlace}
+        onUseGeolocation={handleUseGeolocation}
+        onOpenPlacesView={() => handleSelectView('places')}
+      />
 
       <ProfileDrawer
         key={`${profile.homeCity}-${profile.persona}-${profile.language}-${isDrawerOpen ? 'open' : 'closed'}`}
@@ -1238,6 +1307,6 @@ export function App(): JSX.Element {
           getAuthHeaders={getAuthHeaders}
         />
       )}
-    </div>
+    </>
   );
 }

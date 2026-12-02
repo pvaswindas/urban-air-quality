@@ -29,7 +29,6 @@ import type {
 } from '../types/conditions';
 import type { LocationTarget, UserProfile } from '../types/profile';
 import { AtmosphereCanvas } from '../components/AtmosphereCanvas';
-import { AssistantBar } from '../components/AssistantBar';
 import { QuickVerdictCard } from '../components/QuickVerdictCard';
 import {
   ColdCoBanner,
@@ -44,14 +43,14 @@ interface TodayViewProps {
   conditions: ConditionsResponse;
   plan: PlanResponse;
   timeline: TimelineResponse | null;
-  homePlace: SavedPlace | null;
+  homePlace?: SavedPlace | null;
   headingText: string;
   isSoloMode: boolean;
   selectedMemberFilter: string | null;
   onSelectMemberFilter: (memberName: string | null) => void;
-  onReturnFromExplore: () => void;
+  onReturnFromExplore?: () => void;
   onOpenDayPlan: () => void;
-  onOpenAssistant: (initialPrompt?: string) => void;
+  onOpenAssistant?: (initialPrompt?: string) => void;
   getAuthHeaders: () => Promise<Record<string, string>>;
 }
 
@@ -137,29 +136,21 @@ function getSoloProtectionLabel(
  */
 export function TodayView({
   activeTarget,
-  profile,
   accountSetup,
   conditions,
   plan,
   timeline,
-  homePlace,
   headingText,
   isSoloMode,
   selectedMemberFilter,
   onSelectMemberFilter,
-  onReturnFromExplore,
   onOpenDayPlan,
-  onOpenAssistant,
   getAuthHeaders,
 }: TodayViewProps): JSX.Element {
   const [showMetricDetails, setShowMetricDetails] = useState<boolean>(false);
 
   const plainMetrics = buildPlainMetrics(conditions);
   const carryItems = buildCarryChecklist(conditions, accountSetup);
-  const primaryMemberName =
-    accountSetup?.members.find(
-      (m) => m.relationship !== 'self' && m.name.trim() !== '',
-    )?.name.trim() ?? null;
   const memberAlerts = plan.member_alerts ?? [];
   const visibleMemberAlerts =
     selectedMemberFilter === null
@@ -168,12 +159,6 @@ export function TodayView({
 
   const nextBlock = plan.routine_blocks[0] ?? null;
   const bestWindow = conditions.hourly_window.best_outdoor_window;
-
-  const showExploreBanner =
-    activeTarget.kind === 'explore' &&
-    (homePlace !== null ||
-      (profile.homeCity.trim() !== '' &&
-        activeTarget.city.toLowerCase() !== profile.homeCity.toLowerCase()));
 
   return (
     <div className="min-w-0 space-y-4 sm:space-y-6">
@@ -188,30 +173,6 @@ export function TodayView({
             </span>
           </div>
         )}
-
-      {showExploreBanner && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal-400/20 bg-teal-500/10 px-4 py-2.5 text-xs text-teal-100">
-          <span>
-            Exploring <strong>{activeTarget.label}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={onReturnFromExplore}
-            className="font-semibold text-teal-300 underline-offset-2 hover:underline"
-          >
-            {homePlace !== null
-              ? `Return to ${homePlace.label}`
-              : 'Return to Live Location'}
-          </button>
-        </div>
-      )}
-
-      <AssistantBar
-        isSoloMode={isSoloMode}
-        locationName={conditions.location.name}
-        primaryMemberName={primaryMemberName}
-        onOpenAssistant={onOpenAssistant}
-      />
 
       <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
         <section

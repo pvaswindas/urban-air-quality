@@ -548,16 +548,16 @@ export function HouseholdView({
             {isSoloMode ? (
               <SlidersHorizontal
                 aria-hidden="true"
-                className="h-4 w-4 text-teal-300"
+                className="h-4 w-4 text-accent-text"
               />
             ) : (
-              <Users aria-hidden="true" className="h-4 w-4 text-teal-300" />
+              <Users aria-hidden="true" className="h-4 w-4 text-accent-text" />
             )}
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="font-display text-xl font-bold tracking-tight text-ink">
               {viewTitle}
             </h2>
           </div>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-ink-muted">
             {isSoloMode
               ? 'Your personal gear, daily schedule, and 7-day exposure check-ins'
               : 'Tailor alerts and routines for everyone in your home'}

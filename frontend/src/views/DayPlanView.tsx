@@ -129,13 +129,13 @@ export function DayPlanView({
           <div className="flex items-center gap-2">
             <CalendarClock
               aria-hidden="true"
-              className="h-4 w-4 text-teal-300"
+              className="h-4 w-4 text-accent-text"
             />
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="font-display text-xl font-bold tracking-tight text-ink">
               Day Plan
             </h2>
           </div>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-ink-muted">
             24-hour outlook and safe routine for {headingText}
           </p>
         </div>
@@ -144,7 +144,7 @@ export function DayPlanView({
           <div
             role="group"
             aria-label="Schedule day type"
-            className="inline-flex rounded-xl border border-white/[0.08] bg-white/[0.04] p-0.5"
+            className="inline-flex rounded-xl border border-line bg-elevated p-0.5"
           >
             {(['weekday', 'weekend'] as const).map((mode) => {
               const active = dayType === mode;
@@ -155,10 +155,10 @@ export function DayPlanView({
                   disabled={isLoading}
                   aria-pressed={active}
                   onClick={() => onChangeDayType(mode)}
-                  className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-semibold capitalize transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${
+                  className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-semibold capitalize transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
                     active
-                      ? 'bg-teal-400 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-accent text-accent-ink'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   {mode === 'weekday' ? 'Weekday' : 'Weekend'}
@@ -170,7 +170,7 @@ export function DayPlanView({
           <button
             type="button"
             onClick={() => onOpenAssistant('Help me adjust today or tomorrow plan')}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-teal-400/30 bg-teal-500/10 px-3 py-1.5 text-xs font-medium text-teal-200 transition hover:bg-teal-500/20"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-accent/40 bg-accent/15 px-3 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/25"
           >
             <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
             <span>Ask to adjust plan</span>
@@ -179,9 +179,9 @@ export function DayPlanView({
           <button
             type="button"
             onClick={onGoToHousehold}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-white/25 hover:bg-white/10"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-line bg-card px-3 py-1.5 text-xs font-medium text-ink transition hover:bg-elevated"
           >
-            <Users aria-hidden="true" className="h-3.5 w-3.5 text-teal-300" />
+            <Users aria-hidden="true" className="h-3.5 w-3.5 text-accent-text" />
             <span>{isSoloMode ? 'Edit my setup' : 'Edit household'}</span>
           </button>
         </div>

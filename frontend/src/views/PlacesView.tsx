@@ -46,10 +46,12 @@ export function PlacesView({
     <div className="space-y-6">
       <div>
         <div className="flex items-center gap-2">
-          <MapPin aria-hidden="true" className="h-4 w-4 text-teal-300" />
-          <h2 className="text-xl font-bold tracking-tight text-white">Places</h2>
+          <MapPin aria-hidden="true" className="h-4 w-4 text-accent-text" />
+          <h2 className="font-display text-xl font-bold tracking-tight text-ink">
+            Places
+          </h2>
         </div>
-        <p className="mt-0.5 text-xs text-slate-400">
+        <p className="mt-0.5 text-xs text-ink-muted">
           Pin Home, Office, School, or Gym and compare air quality across your day
         </p>
       </div>

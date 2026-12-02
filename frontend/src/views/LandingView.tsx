@@ -10,7 +10,7 @@ import {
   Sun,
   Wind,
 } from 'lucide-react';
-import type { AppView } from '../components/DesktopNav';
+import type { AppView } from '../types/profile';
 import { useAuth } from '../lib/auth';
 
 interface LandingViewProps {
