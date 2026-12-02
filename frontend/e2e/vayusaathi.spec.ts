@@ -1015,7 +1015,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
 
     await expect(
-      page.getByText(/Air feels|Fine dust is|Air carries/i).first(),
+      page.getByText(/CPCB 24h limit: 60 µg\/m³/i).first(),
     ).toBeVisible();
 
     const toggleBtn = page.getByRole('button', {
@@ -1057,7 +1057,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     );
     await expect(householdBtn).toHaveAccessibleName('My Setup');
     await expect(
-      page.getByRole('heading', { name: 'Your next move' }),
+      page.locator('section[aria-labelledby="next-up-heading"]'),
     ).toBeVisible();
 
     await householdBtn.click();
@@ -1748,9 +1748,13 @@ test.describe('VayuSaathi live E2E journeys', () => {
       await expect(fabBtn).toBeVisible();
     }
 
-    const carryStrip = page.locator('div[aria-label="Before you step out"]');
+    const carryStrip = page.getByRole('group', {
+      name: 'Actionable precautions checklist',
+    });
     await expect(carryStrip).toBeVisible();
-    await expect(carryStrip.getByText('Before you step out')).toBeVisible();
+    await expect(
+      page.locator('section[aria-labelledby="next-up-heading"]'),
+    ).toBeVisible();
 
     // 2. Assistant Drawer Context & Explore Sync (no "Riya" or "Grounded")
     const jaipurPlanPromise = page.waitForResponse(
@@ -2374,6 +2378,109 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await previewBanner.getByRole('button', { name: '+ Save Place' }).click();
     expect((await savePlacePromise).status()).toBe(200);
     await expect(previewBanner).toBeHidden({ timeout: 10_000 });
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+    assertNoErrors(monitors);
+  });
+
+  test('31. Phase 2 TodayView daily briefing: 12-col split, interactive precautions, waking-hours strip, and 4-card bento', async ({
+    page,
+    isMobile,
+  }) => {
+    const monitors = attachMonitors(page);
+
+    await page.goto('/');
+    await completeOnboardingViaGuest(page, 'Pune');
+    await expect(page.getByText('CPCB NAQI')).toBeVisible({ timeout: 25_000 });
+
+    // 1. Personal Briefing Hero Card (left)
+    const heroPill = page.getByTestId('hero-household-pill');
+    await expect(heroPill).toBeVisible();
+    await expect(heroPill).toContainText(/General profile|For your home/i);
+    await expect(page.getByText('CURRENT AIR QUALITY')).toBeVisible();
+    await expect(page.getByTestId('hero-naqi-score')).toBeVisible();
+    await expect(page.getByTestId('hero-naqi-band')).toHaveText(
+      /^(Good|Satisfactory|Moderate|Poor|Very Poor|Severe)$/,
+    );
+    await expect(
+      page.locator('[aria-label^="CPCB NAQI spectrum showing"]'),
+    ).toBeVisible();
+
+    // 2. Proactive Next Up & Precautions Card (right) + interactive chips + Quick ask
+    const nextUpSection = page.locator(
+      'section[aria-labelledby="next-up-heading"]',
+    );
+    await expect(nextUpSection).toBeVisible();
+    await expect(nextUpSection).toContainText(
+      /BEFORE YOU STEP OUT|NEXT UP & PRECAUTIONS/,
+    );
+
+    const firstChip = nextUpSection
+      .getByRole('group', { name: 'Actionable precautions checklist' })
+      .getByRole('button')
+      .first();
+    await expect(firstChip).toHaveAttribute('aria-pressed', 'false');
+    await firstChip.click();
+    await expect(firstChip).toHaveAttribute('aria-pressed', 'true');
+
+    // Quick ask opens AssistantDrawer directly with that prompt
+    const chatPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/assistant/chat') &&
+        res.request().method() === 'POST',
+    );
+    await nextUpSection.getByRole('button', { name: 'Air out rooms?' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Ask VayuSaathi' });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    expect((await chatPromise).status()).toBe(200);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+
+    // 3. Full-Width Waking-Hours Air Strip (5 AM - 9 PM)
+    const wakingSection = page.locator(
+      'section[aria-labelledby="waking-hours-heading"]',
+    );
+    await expect(wakingSection).toBeVisible();
+    await expect(
+      wakingSection.getByText(/TODAY'S WAKING HOURS · 5 AM – 9 PM/i),
+    ).toBeVisible();
+    const bestSlot = wakingSection
+      .locator('[data-testid^="waking-slot-"]')
+      .filter({ hasText: 'Best Window' })
+      .first();
+    await expect(bestSlot).toBeVisible();
+    await expect(bestSlot.locator('span').first()).toHaveText(/^\d{1,2}\s+(AM|PM)$/);
+
+    // 4. 4-Card Winter & Dispersion Bento Grid
+    const bentoSection = page.locator(
+      'section[aria-label="Winter and dispersion breakdown"]',
+    );
+    await expect(bentoSection).toBeVisible();
+    await expect(bentoSection.getByText('CPCB 24h limit: 60 µg/m³')).toBeVisible();
+    await expect(bentoSection.getByText('WIND', { exact: true })).toBeVisible();
+    await expect(
+      bentoSection.getByText('INDOOR VENTILATION', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      bentoSection.getByText(/^(WINTER CHILL|COMFORT)$/),
+    ).toBeVisible();
+
+    // 5. Clicking household pill navigates to Household / My Setup
+    await heroPill.click();
+    await expect(
+      page.getByRole('heading', { name: /My Setup|Household/i }),
+    ).toBeVisible();
+
+    // 6. Theme parity in Light theme
+    await navigateToView(page, isMobile, 'Profile');
+    await page.getByTestId('theme-option-light').click();
+    await navigateToView(page, isMobile, 'Today');
+    await expect(page.getByTestId('hero-naqi-score')).toBeVisible();
 
     const overflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
