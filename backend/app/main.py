@@ -20,6 +20,7 @@ from app.routers import (
     plan,
     verdict,
 )
+from app.routers import map as map_router
 from app.schemas.health import HealthzResponse
 
 logging.basicConfig(
@@ -108,6 +109,7 @@ def create_app(frontend_dist_dir: Path | None = None) -> FastAPI:
     application.include_router(memory.router, prefix="/api/v1")
     application.include_router(account.router, prefix="/api/v1")
     application.include_router(location.router, prefix="/api/v1")
+    application.include_router(map_router.router, prefix="/api/v1")
     application.include_router(verdict.router, prefix="/api/v1")
     application.include_router(assistant.router, prefix="/api/v1")
 
