@@ -88,6 +88,7 @@ async def test_plan_uses_gemini_structured_output_when_available() -> None:
         gemini_api_key="fake-gemini-key",
         gemini_primary_model="test-primary-model",
         gemini_fallback_model="test-fallback-model",
+        plan_use_llm=True,
         openaq_api_key="",
     )
     _mock_aq_and_weather(pm25=180.0, temp_c=19.0)
@@ -146,6 +147,7 @@ async def test_plan_falls_back_to_secondary_gemini_model_on_primary_failure() ->
         gemini_api_key="fake-gemini-key",
         gemini_primary_model="test-primary-model",
         gemini_fallback_model="test-fallback-model",
+        plan_use_llm=True,
         openaq_api_key="",
     )
     _mock_aq_and_weather(pm25=110.0, temp_c=20.0)
@@ -206,6 +208,7 @@ async def test_plan_falls_back_gracefully_on_gemini_error() -> None:
         gemini_api_key="fake-gemini-key",
         gemini_primary_model="test-primary-model",
         gemini_fallback_model="test-fallback-model",
+        plan_use_llm=True,
         openaq_api_key="",
     )
     _mock_aq_and_weather(pm25=110.0, temp_c=20.0)
@@ -307,6 +310,7 @@ async def test_plan_injects_seven_day_memory_context_when_user_id_provided() -> 
         gemini_api_key="fake-gemini-key",
         gemini_primary_model="test-primary-model",
         gemini_fallback_model="test-fallback-model",
+        plan_use_llm=True,
         openaq_api_key="",
         firestore_enabled=False,
     )

@@ -122,6 +122,7 @@ async def test_plan_loads_saved_setup_and_returns_member_alerts() -> None:
         openaq_api_key="",
         gemini_api_key="fake-gemini-key",
         gemini_primary_model="test-primary-model",
+        plan_use_llm=True,
     )
     respx.get(OPEN_METEO_AQ_URL).mock(
         return_value=httpx.Response(

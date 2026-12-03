@@ -389,6 +389,7 @@ async def test_guardrails_enforce_n95_on_negations_and_redact_model_used() -> No
         openaq_api_key="",
         gemini_api_key="fake-gemini-key",
         gemini_primary_model="gemini-secret-internal-id",
+        plan_use_llm=True,
         rate_limit_enabled=False,
     )
     _mock_open_meteo(pm25=115.0, temp_c=19.0)  # NAQI > 200 (n95_recommended)

@@ -4,10 +4,12 @@ from collections.abc import Iterator
 
 import httpx
 import pytest
+import respx
 from httpx import ASGITransport, AsyncClient
 
 from app.core.config import Settings, get_settings
 from app.main import create_app
+from app.services.air_client import OPEN_METEO_AQ_URL
 from app.services.map_service import DEGRADED_NOTICE, clear_map_cache, snap_bbox_to_grid
 
 
@@ -219,3 +221,90 @@ async def test_map_stations_graceful_429_and_empty_fallback(
             params={"min_lat": 19.0, "min_lon": 73.0, "max_lat": 18.0, "max_lon": 74.0},
         )
         assert res_invalid.status_code == 422
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_map_stations_open_meteo_heatmap_grid_and_openaq_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify single-call 4x4 Open-Meteo heatmap, CPCB mapping, and OpenAQ fallback."""
+
+    async def fake_empty_openaq(
+        client: httpx.AsyncClient,
+        url: str,
+        *,
+        params: object = None,
+        headers: object = None,
+    ) -> dict[str, object]:
+        del client, url, params, headers
+        return {"results": []}
+
+    monkeypatch.setattr("app.services.map_service.read_bounded_json", fake_empty_openaq)
+
+    heatmap_calls: list[dict[str, str]] = []
+
+    def _open_meteo_handler(request: httpx.Request) -> httpx.Response:
+        lats = request.url.params.get("latitude", "").split(",")
+        lons = request.url.params.get("longitude", "").split(",")
+        heatmap_calls.append({"lats": str(len(lats)), "lons": str(len(lons))})
+        items = [
+            {
+                "latitude": float(lat),
+                "longitude": float(lon),
+                "current": {"pm2_5": 25.0 if idx % 2 == 0 else 105.0},
+            }
+            for idx, (lat, lon) in enumerate(zip(lats, lons, strict=True))
+        ]
+        return httpx.Response(200, json=items)
+
+    respx.get(OPEN_METEO_AQ_URL).mock(side_effect=_open_meteo_handler)
+
+    app = create_app()
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        openaq_api_key="",
+        rate_limit_enabled=False,
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        res1 = await client.get(
+            "/api/v1/map/stations",
+            params={
+                "min_lat": 11.1,
+                "min_lon": 75.6,
+                "max_lat": 11.4,
+                "max_lon": 75.9,
+            },
+        )
+        assert res1.status_code == 200
+        data1 = res1.json()
+        assert data1["stations"] == []
+        assert data1["degraded"] is True
+        assert data1["notice"] == DEGRADED_NOTICE
+        assert data1["cached"] is False
+        assert len(heatmap_calls) == 1
+        assert heatmap_calls[0] == {"lats": "16", "lons": "16"}
+        assert len(data1["heatmap_points"]) == 16
+        assert data1["heatmap_points"][0]["category"] == "Good"
+        assert data1["heatmap_points"][0]["naqi"] == 42
+        assert data1["heatmap_points"][1]["category"] == "Poor"
+        assert data1["heatmap_points"][1]["naqi"] == 250
+
+        # Second request in same 0.5-deg cell hits cache (still 1 Open-Meteo call)
+        res2 = await client.get(
+            "/api/v1/map/stations",
+            params={
+                "min_lat": 11.15,
+                "min_lon": 75.65,
+                "max_lat": 11.35,
+                "max_lon": 75.85,
+            },
+        )
+        assert res2.status_code == 200
+        data2 = res2.json()
+        assert data2["cached"] is True
+        assert len(data2["heatmap_points"]) == 16
+        assert len(heatmap_calls) == 1
