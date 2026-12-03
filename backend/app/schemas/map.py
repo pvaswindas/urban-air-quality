@@ -28,10 +28,21 @@ class MapStation(BaseModel):
     distance_km: float = Field(ge=0.0)
 
 
+class MapHeatmapPoint(BaseModel):
+    """Single gridded Open-Meteo PM2.5 / CPCB NAQI point for area heatmap."""
+
+    lat: float
+    lon: float
+    pm25: float = Field(ge=0.0)
+    naqi: int = Field(ge=0, le=500)
+    category: MapStationBand
+
+
 class MapStationsResponse(BaseModel):
     """Normalized map stations payload returned by GET /api/v1/map/stations."""
 
     stations: list[MapStation] = Field(default_factory=list)
+    heatmap_points: list[MapHeatmapPoint] = Field(default_factory=list)
     degraded: bool = False
     notice: str | None = None
     cached: bool = False

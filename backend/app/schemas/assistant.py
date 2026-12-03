@@ -76,8 +76,10 @@ class AssistantChatResponse(BaseModel):
         reply: Concise plain-English grounded reply.
         suggested_plan: Optional saveable plan card for Day Plan.
         follow_up_prompts: 2-3 short follow-up prompt chips.
+        response_source: Optional origin indicator ('llm' or 'fallback').
     """
 
     reply: str
     suggested_plan: SavedAssistantPlan | None = None
     follow_up_prompts: list[str] = Field(default_factory=list)
+    response_source: Literal["llm", "fallback"] | None = None
