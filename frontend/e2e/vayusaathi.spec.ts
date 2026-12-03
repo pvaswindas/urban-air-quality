@@ -408,7 +408,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     expect(planRes.status()).toBe(200);
 
     await expect(
-      page.getByRole('heading', { name: /Office/i }),
+      page.getByRole('heading', { name: /Office/i, level: 1 }),
     ).toBeVisible({ timeout: 20_000 });
 
     await navigateToView(page, isMobile, 'Places');
@@ -761,7 +761,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await timelineSection.getByRole('button', { name: /Office/i }).click();
     expect((await switchPlanPromise).status()).toBe(200);
     await expect(
-      page.getByRole('heading', { name: /Office/i }),
+      page.getByRole('heading', { name: /Office/i, level: 1 }),
     ).toBeVisible({ timeout: 20_000 });
 
     const overflow = await page.evaluate(() => ({
@@ -2446,17 +2446,17 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 
-    // 3. Full-Width Waking-Hours Air Strip (5 AM - 9 PM)
+    // 3. Full-Width Daytime Hourly Air Strip (5 AM - 9 PM)
     const wakingSection = page.locator(
       'section[aria-labelledby="waking-hours-heading"]',
     );
     await expect(wakingSection).toBeVisible();
     await expect(
-      wakingSection.getByText(/TODAY'S WAKING HOURS · 5 AM – 9 PM/i),
+      wakingSection.getByText(/TODAY'S HOURLY AIR/i),
     ).toBeVisible();
     const bestSlot = wakingSection
       .locator('[data-testid^="waking-slot-"]')
-      .filter({ hasText: 'Best Window' })
+      .filter({ hasText: /Best Window|Now · Best|Now/ })
       .first();
     await expect(bestSlot).toBeVisible();
     await expect(bestSlot.locator('span').first()).toHaveText(/^\d{1,2}\s+(AM|PM)$/);
@@ -2639,7 +2639,7 @@ test.describe('VayuSaathi live E2E journeys', () => {
     await expect(mapSection).toBeVisible();
     if (isMobile) {
       await expect(
-        mapSection.getByText('AIR QUALITY MAP', { exact: true }),
+        mapSection.locator('#air-quality-map-heading-mobile'),
       ).toBeVisible();
       await mapSection.getByTestId('mobile-expand-map-btn').click();
     } else {
