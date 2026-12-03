@@ -13,6 +13,67 @@ export interface AccuratePositionOptions {
 }
 
 export const COARSE_GPS_ACCURACY_METERS = 3000;
+export const CONFIRMED_LOCATION_STORAGE_KEY = 'vayusaathi-confirmed-location';
+
+export interface ConfirmedLocation {
+  city: string;
+  lat: number;
+  lon: number;
+  label: string;
+  savedAt: number;
+}
+
+/**
+ * Persists a user-confirmed city (from Search, Places, or Onboarding) so coarse
+ * desktop IP/ISP geolocation never silently overrides it.
+ */
+export function saveConfirmedLocation(
+  location: Omit<ConfirmedLocation, 'savedAt'>,
+): void {
+  try {
+    const payload: ConfirmedLocation = {
+      ...location,
+      savedAt: Date.now(),
+    };
+    window.localStorage.setItem(
+      CONFIRMED_LOCATION_STORAGE_KEY,
+      JSON.stringify(payload),
+    );
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+}
+
+/**
+ * Loads the most recent user-confirmed city from localStorage, if present.
+ */
+export function loadConfirmedLocation(): ConfirmedLocation | null {
+  try {
+    const raw = window.localStorage.getItem(CONFIRMED_LOCATION_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<ConfirmedLocation>;
+    if (
+      typeof parsed.city === 'string' &&
+      parsed.city.trim() !== '' &&
+      typeof parsed.lat === 'number' &&
+      typeof parsed.lon === 'number' &&
+      typeof parsed.label === 'string'
+    ) {
+      return {
+        city: parsed.city,
+        lat: parsed.lat,
+        lon: parsed.lon,
+        label: parsed.label,
+        savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Acquires the tightest available `GeolocationCoordinates` within `settleMs`.
