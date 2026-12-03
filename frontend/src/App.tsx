@@ -22,6 +22,8 @@ import { distanceKm } from './lib/geo';
 import {
   COARSE_GPS_ACCURACY_METERS,
   getAccuratePosition,
+  loadConfirmedLocation,
+  saveConfirmedLocation,
 } from './lib/location';
 import { useDisplayPreferences } from './lib/preferences';
 import {
@@ -528,6 +530,12 @@ export function App(): JSX.Element {
       candidate.admin1 !== null && candidate.admin1.trim() !== ''
         ? `${candidate.name}, ${candidate.admin1}`
         : candidate.name;
+    saveConfirmedLocation({
+      city: candidate.name,
+      lat: candidate.lat,
+      lon: candidate.lon,
+      label,
+    });
     setActiveTarget({
       kind: 'explore',
       city: candidate.name,
@@ -546,6 +554,12 @@ export function App(): JSX.Element {
   const handleSelectSavedPlace = (place: SavedPlace): void => {
     setGpsFallbackNotice(null);
     setIsSearchPreview(false);
+    saveConfirmedLocation({
+      city: place.city,
+      lat: place.lat,
+      lon: place.lon,
+      label: place.area_name ?? place.city,
+    });
     setActiveTarget({ kind: 'saved_place', place });
     handleSelectView('today');
   };
@@ -575,7 +589,32 @@ export function App(): JSX.Element {
       }
 
       const defaultPlace = savedPlaces.find((p) => p.is_default) ?? savedPlaces[0];
-      if (isCoarseFix && !navigateToToday && defaultPlace !== undefined) {
+      if (isCoarseFix && defaultPlace !== undefined) {
+        setActiveTarget({ kind: 'saved_place', place: defaultPlace });
+        setGpsFallbackNotice(
+          `Browser location was approximate; showing your default place (${defaultPlace.label}).`,
+        );
+        if (navigateToToday) {
+          handleSelectView('today');
+        }
+        return;
+      }
+
+      const confirmed = loadConfirmedLocation();
+      if (isCoarseFix && confirmed !== null) {
+        setActiveTarget({
+          kind: 'explore',
+          city: confirmed.city,
+          lat: confirmed.lat,
+          lon: confirmed.lon,
+          label: confirmed.label,
+        });
+        setGpsFallbackNotice(
+          `Browser location was approximate; showing ${confirmed.city}.`,
+        );
+        if (navigateToToday) {
+          handleSelectView('today');
+        }
         return;
       }
 
@@ -805,6 +844,12 @@ export function App(): JSX.Element {
             Math.abs(p.lon - lon) < 0.01,
         ) ?? updated[updated.length - 1];
       if (created !== undefined) {
+        saveConfirmedLocation({
+          city: created.city,
+          lat: created.lat,
+          lon: created.lon,
+          label: created.area_name ?? created.city,
+        });
         setActiveTarget({ kind: 'saved_place', place: created });
       }
       setIsSearchPreview(false);
@@ -886,15 +931,28 @@ export function App(): JSX.Element {
         label: payload.location.areaName ?? payload.location.city,
       });
     } else if (payload.savedPlaces.length > 0) {
+      const place = payload.savedPlaces[0];
+      saveConfirmedLocation({
+        city: place.city,
+        lat: place.lat,
+        lon: place.lon,
+        label: place.area_name ?? place.city,
+      });
       setActiveTarget({
         kind: 'saved_place',
-        place: payload.savedPlaces[0],
+        place,
       });
     } else {
       const label =
         payload.location.admin1 !== null && payload.location.admin1.trim() !== ''
           ? `${payload.location.city}, ${payload.location.admin1}`
           : payload.location.city;
+      saveConfirmedLocation({
+        city: payload.location.city,
+        lat: payload.location.lat,
+        lon: payload.location.lon,
+        label,
+      });
       setActiveTarget({
         kind: 'explore',
         city: payload.location.city,
@@ -1208,13 +1266,25 @@ export function App(): JSX.Element {
           {activeView === 'today' && gpsFallbackNotice !== null && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-elevated px-4 py-2.5 text-xs text-ink-muted">
               <span>{gpsFallbackNotice}</span>
-              <button
-                type="button"
-                onClick={handleUseGeolocation}
-                className="min-h-[30px] rounded-full border border-line bg-card px-3 py-1 font-semibold text-ink transition hover:border-accent hover:text-accent-text"
-              >
-                Retry GPS
-              </button>
+              <div className="flex items-center gap-2">
+                {activeTarget?.kind === 'live' &&
+                  activeTarget.label.startsWith('Approx ·') && (
+                    <button
+                      type="button"
+                      onClick={() => setIsLocationSearchOpen(true)}
+                      className="min-h-[30px] rounded-full border border-accent/60 bg-accent/15 px-3 py-1 font-semibold text-accent-text transition hover:bg-accent/25"
+                    >
+                      Set city
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={handleUseGeolocation}
+                  className="min-h-[30px] rounded-full border border-line bg-card px-3 py-1 font-semibold text-ink transition hover:border-accent hover:text-accent-text"
+                >
+                  Retry GPS
+                </button>
+              </div>
             </div>
           )}
 
