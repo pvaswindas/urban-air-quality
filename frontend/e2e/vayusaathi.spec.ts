@@ -494,7 +494,9 @@ test.describe('VayuSaathi live E2E journeys', () => {
         res.request().method() === 'POST',
     );
     await exploreCityFromHeader(page, isMobile, 'Jaipur', false);
-    await expect(page.locator('.skeleton-shimmer').first()).toBeVisible({
+    await expect(
+      page.locator('.skeleton-shimmer >> visible=true').first(),
+    ).toBeVisible({
       timeout: 5_000,
     });
     const citySwitchRes = await citySwitchPromise;
