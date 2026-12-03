@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+from typing import Literal
 
 from google import genai
 from google.genai import types
@@ -13,6 +14,7 @@ from app.schemas.account import UserSetup
 from app.schemas.assistant import (
     AssistantChatRequest,
     AssistantChatResponse,
+    ChatTurn,
     SavedAssistantPlan,
 )
 from app.schemas.conditions import ConditionsResponse
@@ -29,6 +31,8 @@ from app.services.planner import (
     _format_12h_time,
     _pick_waking_alternative,
     contains_unsafe_mask_advice,
+    is_model_in_cooldown,
+    record_gemini_failure,
     resolve_day_type,
     scrub_iso_times,
 )
@@ -62,7 +66,8 @@ _DOMAIN_RE = re.compile(
     r"jog\w*|sprint\w*|exercis\w*|workout\w*|yoga|"
     r"outdoor\s+play|play\s+outside|play\s+outdoors?|park\w*|gym\w*|school\w*|college\w*|"
     r"office\w*|commut\w*|two[- ]?wheeler\w*|auto[- ]?rickshaw|school\s+bus|ac\s+bus|"
-    r"metro|cycl\w*|traffic|routine\w*|schedul\w*|timing\w*|safe\w*|today|tomorrow|"
+    r"metro|cycl\w*|bike\w*|scooter\w*|ride|riding|drive|driving|town|heading\s+out|right\s+now|"
+    r"traffic|routine\w*|schedul\w*|timing\w*|safe\w*|today|tomorrow|"
     r"morning\w*|afternoon\w*|evening\w*|night\w*|tonight|midday|weekend\w*|weekday\w*|"
     r"compar\w*|shift\w*|adjust\w*|health\w*|symptom\w*|cough\w*|wheez\w*|throat\w*|"
     r"eye\w*|headache\w*|fatigu\w*|asthma\w*|copd|allerg\w*|sinus\w*|heart|pregnan\w*|"
@@ -112,21 +117,29 @@ _SYSTEM_INSTRUCTION = (
     "in `pets`, joint-family (`kids_and_parents`) or `infant_toddler` needs, "
     "`sensitive_eyes`, `auto_rickshaw` exposure, evaporative coolers, standard "
     "split ACs, and incense/mosquito coils when present in `user_setup`.\n"
-    "4. When the user asks about changing plans, timing an outing, or comparing "
-    "today vs. tomorrow, return a `suggested_plan` with `day_scope` ('today' or "
-    "'tomorrow'), a 12-hour `time_window`, concise `action`, realistic `trade_off`, "
-    "and plain-English `direct_impact`.\n"
+    "4. ONLY return a `suggested_plan` when the user asks about scheduling, "
+    "timing an outing, adjusting a routine, or comparing today vs. tomorrow; "
+    "leave `suggested_plan` as null for general pollution, immediate trip, or "
+    "indoor air questions.\n"
     "5. Provide 2-3 short `follow_up_prompts` chips.\n"
     "6. Respond in the requested `language` ('en', 'hi', or 'hinglish').\n"
     "7. NEVER suggest outdoor walks, shopping, commutes, errands, or window "
     "ventilation between 10:00 PM and 4:59 AM (no 12 AM - 4 AM slots). Keep outdoor "
-    "windows in 5:00 AM - 9:00 PM and window ventilation in 6:00 AM - 8:00 PM.\n"
+    "windows in 5:00 AM - 9:00 PM and window ventilation in 6:00 AM - 8:00 PM, "
+    "and never use the phrases 'waking window' or 'waking hours'.\n"
     "8. For Moderate/Poor air, explain why the chosen time carries risk, give concrete "
     "'If you still go' steps (N95/FFP2, quieter lanes, shorter duration), and offer an "
-    "optional cleaner waking-hour alternative with why + health impact. For Very Poor/"
+    "optional cleaner daytime alternative with why + health impact. For Very Poor/"
     "Severe air, clearly advise avoiding or postponing if possible and still give an "
     "'If you must step out' protection plan. Never display raw lat/lon coordinates."
 )
+
+AssistantIntent = Literal[
+    "pollution_sources",
+    "immediate_trip",
+    "indoor_air",
+    "schedule_or_window",
+]
 
 
 class _GeminiAssistantDraft(BaseModel):
@@ -159,6 +172,8 @@ def _apply_assistant_guardrails(
     draft: _GeminiAssistantDraft,
     conditions: ConditionsResponse,
     setup: UserSetup | None,
+    *,
+    intent: AssistantIntent = "schedule_or_window",
 ) -> AssistantChatResponse:
     """Enforce safety invariants, 12-hour times, and clean follow-up chips."""
     reply = scrub_iso_times(draft.reply.strip())
@@ -189,7 +204,7 @@ def _apply_assistant_guardrails(
                 "angithi, wood stove, or unvented gas geyser."
             )
 
-    plan = draft.suggested_plan
+    plan = draft.suggested_plan if intent == "schedule_or_window" else None
     if plan is not None:
         cleaned_action = scrub_iso_times(plan.action.strip())[:240]
         if is_high_risk:
@@ -232,6 +247,7 @@ def _apply_assistant_guardrails(
         reply=reply,
         suggested_plan=plan,
         follow_up_prompts=prompts,
+        response_source="llm",
     )
 
 
@@ -412,12 +428,235 @@ def _clean_assistant_location_name(
     return "your area"
 
 
+_POLLUTION_SOURCE_RE = re.compile(
+    r"\b("
+    r"dust|road\s*work\w*|construction|vehicl\w*|smoke|burn\w*|stubble|"
+    r"what\s+kind|type\s+of\s+pollut\w*|causing|source\w*|contributor\w*|"
+    r"why\s+is\s+(?:the\s+)?air|pm10|no2|industrial"
+    r")\b",
+    re.IGNORECASE,
+)
+_IMMEDIATE_TRIP_RE = re.compile(
+    r"\b("
+    r"right\s+now|going\s+out\s+now|heading\s+out|to\s+town|bike\s+ride|"
+    r"two[- ]?wheeler|scooter|riding\s+now|errands?\s+now|step\s+out\s+now|"
+    r"leaving\s+now|currently|at\s+the\s+moment|going\s+to\s+town"
+    r")\b",
+    re.IGNORECASE,
+)
+_INDOOR_AIR_RE = re.compile(
+    r"\b("
+    r"window\w*|purifier\w*|hepa|indoor\w*|inside|sleep\w*|ventilat\w*|"
+    r"air\s+out|room\w*|kitchen|exhaust|split\s+ac|cooler\w*|incense|coil\w*"
+    r")\b",
+    re.IGNORECASE,
+)
+_SCHEDULE_INTENT_RE = re.compile(
+    r"\b("
+    r"best\s+time|when\s+(?:to|should|can)|tomorrow|compare|adjust|schedul\w*|"
+    r"plan\b|shift|walk\w*|run(?:ning)?|jog\w*|cycl\w*|outdoor\s+play|routine"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def classify_assistant_intent(
+    message: str,
+    history: list[ChatTurn] | None = None,
+) -> AssistantIntent:
+    """Classify a domain question into one of four conversational intents."""
+    lower_msg = message.lower()
+    negated_schedule = bool(
+        re.search(r"\b(?:didn'?t|did\s+not|not)\s+ask\s+(?:for|about)\b", lower_msg)
+    )
+    if _POLLUTION_SOURCE_RE.search(lower_msg):
+        return "pollution_sources"
+    if _IMMEDIATE_TRIP_RE.search(lower_msg) and "tomorrow" not in lower_msg:
+        return "immediate_trip"
+    if (
+        _INDOOR_AIR_RE.search(lower_msg)
+        and not _QUERY_TIME_RE.search(lower_msg)
+        and "tomorrow" not in lower_msg
+        and not re.search(
+            r"\b(?:walk\w*|jog\w*|cycl\w*|outdoor\s+play|play\s+outside|"
+            r"(?:go\s+(?:for\s+a\s+)?|morning\s+|evening\s+|outdoor\s+)run(?:ning)?)\b",
+            lower_msg,
+        )
+    ):
+        return "indoor_air"
+    if negated_schedule and history:
+        return "immediate_trip"
+    if _SCHEDULE_INTENT_RE.search(lower_msg) or _QUERY_TIME_RE.search(lower_msg):
+        return "schedule_or_window"
+    return "schedule_or_window"
+
+
+def _build_pollution_source_reply(
+    *,
+    place_label: str,
+    conditions: ConditionsResponse,
+) -> str:
+    """Explain likely local pollution contributors from live pollutant ratios."""
+    naqi = conditions.naqi
+    pm25 = conditions.pollutants.pm2_5
+    pm10 = conditions.pollutants.pm10
+    no2 = conditions.pollutants.no2
+    co: float | None = getattr(conditions.pollutants, "co", None)
+    wind = conditions.weather.wind_kph
+
+    clues: list[str] = []
+    if pm10 is not None and pm25 is not None and pm25 > 0:
+        ratio = pm10 / pm25
+        if ratio >= 1.8:
+            clues.append(
+                f"Coarse PM10 ({round(pm10)} µg/m³) is elevated relative to PM2.5 "
+                f"({round(pm25)} µg/m³), which commonly points to road dust, "
+                "construction, or dry soil resuspension."
+            )
+        else:
+            clues.append(
+                f"Fine PM2.5 ({round(pm25)} µg/m³) makes up a large share alongside "
+                f"PM10 ({round(pm10)} µg/m³), typical of vehicle exhaust, regional "
+                "smoke, and stagnant urban haze."
+            )
+    elif pm25 is not None:
+        clues.append(
+            f"Fine PM2.5 is {round(pm25)} µg/m³, which typically reflects traffic "
+            "exhaust, combustion smoke, or regional haze."
+        )
+
+    if no2 is not None and no2 >= 40:
+        clues.append(
+            f"NO2 is elevated ({round(no2)} µg/m³), suggesting active motor-vehicle "
+            "traffic nearby."
+        )
+    if co is not None and co >= 2.0:
+        clues.append(
+            f"CO is noticeable ({round(co, 1)} mg/m³), consistent with dense traffic "
+            "or nearby burning."
+        )
+
+    wind_note = (
+        f"Calm wind ({wind} km/h) is letting particles linger near street level."
+        if wind < 6
+        else f"Current wind ({wind} km/h) is helping disperse surface build-up."
+    )
+    return (
+        f"{place_label} is at NAQI {naqi.index} ({naqi.category}). "
+        + " ".join(clues)
+        + f" {wind_note} Note: ambient sensors measure particle and gas levels "
+        "rather than pinpointing exact individual sources."
+    )
+
+
+def _build_immediate_trip_reply(
+    *,
+    place_label: str,
+    conditions: ConditionsResponse,
+    mask_needed: bool,
+) -> str:
+    """Summarize right-now conditions, mask/visor advice, and 2-hour trend."""
+    naqi = conditions.naqi
+    weather = conditions.weather
+    points = conditions.hourly_window.hourly_pm25_24h
+    trend_note = "Air levels look fairly steady over the next couple of hours."
+    if len(points) >= 3:
+        now_pm = points[0].pm2_5
+        next_pm = points[2].pm2_5
+        if next_pm > now_pm + 10:
+            trend_note = (
+                "Particles are projected to climb slightly over the next 2 hours."
+            )
+        elif next_pm < now_pm - 10:
+            trend_note = "Air is projected to ease slightly over the next 2 hours."
+
+    protection = (
+        "Wear a fitted N95/FFP2 mask and keep your helmet visor or protective "
+        "glasses down in traffic."
+        if mask_needed or naqi.index > 100
+        else "Standard road gear is fine; keep a light mask handy on dusty stretches."
+    )
+    return (
+        f"Right now in {place_label}, air is NAQI {naqi.index} ({naqi.category}) "
+        f"at {weather.temp_c}°C and {weather.humidity_pct}% humidity. "
+        f"{protection} {trend_note}"
+    )
+
+
+def _build_indoor_air_reply(
+    *,
+    place_label: str,
+    conditions: ConditionsResponse,
+    setup: UserSetup | None,
+    best_window_label: str,
+) -> str:
+    """Return live window ventilation and purifier guidance."""
+    naqi = conditions.naqi
+    has_purifier = setup is not None and (
+        "hepa_purifier" in setup.home_gear.indoor_devices
+    )
+    vent_slot = conditions.hourly_window.ventilation_window_slot
+    vent_label = (
+        f"{_format_12h_time(vent_slot.start_time)} – "
+        f"{_format_12h_time(vent_slot.end_time)}"
+        if vent_slot is not None
+        else best_window_label
+    )
+
+    if naqi.index > 200:
+        base = (
+            f"Keep windows closed in {place_label} right now (NAQI {naqi.index}, "
+            f"{naqi.category}). "
+        )
+        purifier_tip = (
+            "Run your HEPA purifier on medium/high with bedroom doors shut."
+            if has_purifier
+            else (
+                "Use kitchen exhaust while cooking and wet-mop floors "
+                "instead of dry sweeping."
+            )
+        )
+    elif naqi.index > 100:
+        base = (
+            f"Keep main road-facing windows closed in {place_label} "
+            f"(NAQI {naqi.index}); if you need fresh air, open briefly for "
+            f"15–20 minutes around {vent_label}. "
+        )
+        purifier_tip = (
+            "Keep your HEPA purifier on auto or medium overnight."
+            if has_purifier
+            else (
+                "Run kitchen exhaust while cooking and avoid incense or "
+                "mosquito coils indoors."
+            )
+        )
+    else:
+        base = (
+            f"Outdoor air in {place_label} is {naqi.category} (NAQI {naqi.index}) — "
+            f"you can cross-ventilate rooms for 20 minutes around {vent_label}. "
+        )
+        purifier_tip = (
+            "You can keep your HEPA purifier on low or auto."
+            if has_purifier
+            else "Keep rooms dust-free with damp wiping."
+        )
+
+    co_note = (
+        " CO safety: never sleep in a closed room with a lit angithi, charcoal stove, "
+        "or unvented gas geyser."
+        if conditions.safety.co_heating_warning
+        else ""
+    )
+    return f"{base}{purifier_tip}{co_note}"
+
+
 def _build_deterministic_assistant_reply(
     *,
     request: AssistantChatRequest,
     conditions: ConditionsResponse,
     setup: UserSetup | None,
     day_type: PlanDayType,
+    intent: AssistantIntent = "schedule_or_window",
 ) -> AssistantChatResponse:
     """Generate a deterministic, grounded reply when Gemini is unavailable."""
     lower_msg = request.message.lower()
@@ -438,6 +677,41 @@ def _build_deterministic_assistant_reply(
     }
     matched_member = _match_member_name(request.message, setup)
     outlook = conditions.tomorrow_outlook
+
+    if intent == "pollution_sources":
+        return AssistantChatResponse(
+            reply=_build_pollution_source_reply(
+                place_label=place_label, conditions=conditions
+            ),
+            suggested_plan=None,
+            follow_up_prompts=_default_follow_ups(setup),
+            response_source="fallback",
+        )
+
+    if intent == "immediate_trip":
+        return AssistantChatResponse(
+            reply=_build_immediate_trip_reply(
+                place_label=place_label,
+                conditions=conditions,
+                mask_needed=mask_needed,
+            ),
+            suggested_plan=None,
+            follow_up_prompts=_default_follow_ups(setup),
+            response_source="fallback",
+        )
+
+    if intent == "indoor_air":
+        return AssistantChatResponse(
+            reply=_build_indoor_air_reply(
+                place_label=place_label,
+                conditions=conditions,
+                setup=setup,
+                best_window_label=best_window_label,
+            ),
+            suggested_plan=None,
+            follow_up_prompts=_default_follow_ups(setup),
+            response_source="fallback",
+        )
 
     if ("tomorrow" in lower_msg or "compare" in lower_msg) and outlook is not None:
         reply = (
@@ -463,7 +737,7 @@ def _build_deterministic_assistant_reply(
                 f"(NAQI ~{outlook.peak_naqi}); if you still go then, wear a "
                 "fitted N95 and stick to calmer lanes."
                 if outlook.peak_naqi > 150
-                else "Keep vigorous workouts toward the cleaner waking window."
+                else "Keep vigorous workouts toward the cleaner daytime window."
             ),
             direct_impact=(
                 "Timing errands for tomorrow's cleaner window cuts fine-dust intake."
@@ -474,6 +748,7 @@ def _build_deterministic_assistant_reply(
             reply=reply,
             suggested_plan=suggested,
             follow_up_prompts=_default_follow_ups(setup),
+            response_source="fallback",
         )
 
     queried_hhmm = _extract_queried_hhmm(request.message)
@@ -553,6 +828,7 @@ def _build_deterministic_assistant_reply(
             reply=reply,
             suggested_plan=suggested,
             follow_up_prompts=_default_follow_ups(setup),
+            response_source="fallback",
         )
 
     is_activity_query = any(
@@ -615,13 +891,13 @@ def _build_deterministic_assistant_reply(
     if is_activity_query or matched_member is not None:
         reply = (
             f"{place_label} is currently at NAQI {naqi.index} "
-            f"({naqi.category}), with the cleanest waking window around "
+            f"({naqi.category}), with the cleanest daytime window around "
             f"{best_window_label}. {action}"
         )
     else:
         reply = (
             f"{place_label} is at NAQI {naqi.index} ({naqi.category}) "
-            f"and {conditions.weather.temp_c}°C. The cleanest waking window today is "
+            f"and {conditions.weather.temp_c}°C. The cleanest time today is "
             f"{best_window_label}. {action}"
         )
 
@@ -646,6 +922,7 @@ def _build_deterministic_assistant_reply(
         reply=reply,
         suggested_plan=suggested,
         follow_up_prompts=_default_follow_ups(setup),
+        response_source="fallback",
     )
 
 
@@ -655,6 +932,7 @@ def _build_assistant_prompt(
     conditions: ConditionsResponse,
     setup: UserSetup | None,
     day_type: PlanDayType,
+    intent: AssistantIntent,
 ) -> str:
     """Build grounded prompt JSON for Gemini without logging PII."""
     insights = build_proactive_insights(conditions, setup, day_type)
@@ -689,6 +967,7 @@ def _build_assistant_prompt(
     context = {
         "language": request.language,
         "active_day_type": day_type,
+        "detected_intent": intent,
         "history": [
             turn.model_copy(update={"content": turn.content[:400]}).model_dump()
             for turn in request.history[-6:]
@@ -735,6 +1014,7 @@ async def run_assistant_chat(
         return gatekeeper_reply
 
     day_type = resolve_day_type(request.day_type)
+    intent = classify_assistant_intent(request.message, request.history)
     candidate_models = _build_candidate_models(primary_model, fallback_model)
     if not gemini_api_key.strip() or not candidate_models:
         return _build_deterministic_assistant_reply(
@@ -742,6 +1022,7 @@ async def run_assistant_chat(
             conditions=conditions,
             setup=setup,
             day_type=day_type,
+            intent=intent,
         )
 
     prompt = _build_assistant_prompt(
@@ -749,6 +1030,7 @@ async def run_assistant_chat(
         conditions=conditions,
         setup=setup,
         day_type=day_type,
+        intent=intent,
     )
     client = genai.Client(api_key=gemini_api_key.strip())
     config = types.GenerateContentConfig(
@@ -760,6 +1042,12 @@ async def run_assistant_chat(
     )
 
     for model_name in candidate_models:
+        if is_model_in_cooldown(model_name):
+            logger.info(
+                "Skipping Assistant Gemini model '%s' (in 429 cooldown).",
+                model_name,
+            )
+            continue
         try:
             response = await asyncio.wait_for(
                 client.aio.models.generate_content(
@@ -773,17 +1061,14 @@ async def run_assistant_chat(
             if not raw_text:
                 raise ValueError("Gemini returned an empty assistant response.")
             draft = _GeminiAssistantDraft.model_validate_json(raw_text)
-            return _apply_assistant_guardrails(draft, conditions, setup)
+            return _apply_assistant_guardrails(draft, conditions, setup, intent=intent)
         except Exception as exc:
-            logger.warning(
-                "Assistant Gemini call failed on model '%s' (%s); trying fallback.",
-                model_name,
-                type(exc).__name__,
-            )
+            record_gemini_failure(model_name, exc, caller="Assistant")
 
     return _build_deterministic_assistant_reply(
         request=request,
         conditions=conditions,
         setup=setup,
         day_type=day_type,
+        intent=intent,
     )

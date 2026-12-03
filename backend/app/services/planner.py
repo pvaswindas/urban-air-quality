@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 
@@ -287,7 +288,7 @@ def _describe_clean_hour_reason(hour: int | None) -> str:
             "Afternoon breeze helps clear daytime dust before cool "
             "evening air traps exhaust."
         )
-    return "Choosing a cleaner waking window lowers cumulative fine-particle exposure."
+    return "Choosing a cleaner daytime window lowers cumulative fine-particle exposure."
 
 
 def _describe_peak_window(
@@ -985,7 +986,7 @@ def build_deterministic_fallback_plan(
                 else "Combine errands into one brief trip and wear a fitted N95 mask."
             )
             clean_action = (
-                f"Cleaner waking window (~{best_win.avg_pm25} ug/m3). "
+                f"Cleaner daytime window (~{best_win.avg_pm25} ug/m3). "
                 if best_win is not None
                 else "Prefer this cleaner daytime window for essential errands. "
             ) + (
@@ -1145,6 +1146,51 @@ def build_deterministic_fallback_plan(
     )
 
 
+GEMINI_FREE_TIER_FALLBACK_MODEL = "gemini-3.1-flash-lite"
+GEMINI_429_COOLDOWN_SECONDS = 60.0
+_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
+
+
+def reset_gemini_cooldowns() -> None:
+    """Clear per-model 429 cooldown state (used in tests)."""
+    _MODEL_COOLDOWN_UNTIL.clear()
+
+
+def is_model_in_cooldown(model_name: str) -> bool:
+    """Return True if a model recently hit a 429 rate limit within cooldown."""
+    until = _MODEL_COOLDOWN_UNTIL.get(model_name)
+    if until is None:
+        return False
+    if time.monotonic() >= until:
+        _MODEL_COOLDOWN_UNTIL.pop(model_name, None)
+        return False
+    return True
+
+
+def record_gemini_failure(model_name: str, exc: Exception, *, caller: str) -> None:
+    """Log the exact failure status/message and apply 429 cooldown if rate-limited."""
+    status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    err_msg = str(exc).strip().replace("\n", " ")[:300]
+    logger.warning(
+        "%s Gemini call failed on model '%s' (status=%s, type=%s, detail=%s)",
+        caller,
+        model_name,
+        status_code if status_code is not None else "n/a",
+        type(exc).__name__,
+        err_msg or "no details",
+    )
+    lower_err = err_msg.lower()
+    if (
+        status_code == 429
+        or "429" in lower_err
+        or "resource_exhausted" in lower_err
+        or "quota" in lower_err
+    ):
+        _MODEL_COOLDOWN_UNTIL[model_name] = (
+            time.monotonic() + GEMINI_429_COOLDOWN_SECONDS
+        )
+
+
 def _build_candidate_models(
     primary_model: str,
     fallback_model: str,
@@ -1159,7 +1205,7 @@ def _build_candidate_models(
         Ordered list of unique, non-empty model identifiers.
     """
     candidates: list[str] = []
-    for model in (primary_model, fallback_model):
+    for model in (primary_model, fallback_model, GEMINI_FREE_TIER_FALLBACK_MODEL):
         cleaned = model.strip()
         if cleaned and cleaned not in candidates:
             candidates.append(cleaned)
@@ -1173,6 +1219,7 @@ async def generate_daily_plan(
     gemini_api_key: str,
     primary_model: str = "",
     fallback_model: str = "",
+    use_llm: bool = False,
     memory_summary: SevenDaySummary | None = None,
     setup: UserSetup | None = None,
 ) -> PlanResponse:
@@ -1184,6 +1231,7 @@ async def generate_daily_plan(
         gemini_api_key: Google AI Studio API key.
         primary_model: Primary Gemini model identifier from environment config.
         fallback_model: Secondary Gemini model identifier from environment config.
+        use_llm: Whether to invoke Gemini instead of the deterministic engine.
         memory_summary: Optional 7-day exposure and symptom summary.
         setup: Optional rich V1 UserSetup.
 
@@ -1204,9 +1252,9 @@ async def generate_daily_plan(
         day_type=active_day_type,
     )
     candidate_models = _build_candidate_models(primary_model, fallback_model)
-    if not gemini_api_key.strip() or not candidate_models:
+    if not use_llm or not gemini_api_key.strip() or not candidate_models:
         logger.info(
-            "GEMINI_API_KEY or Gemini models not configured; "
+            "Plan LLM disabled or GEMINI_API_KEY/models not configured; "
             "using deterministic fallback planner."
         )
         return build_deterministic_fallback_plan(
@@ -1233,6 +1281,9 @@ async def generate_daily_plan(
     )
 
     for model_name in candidate_models:
+        if is_model_in_cooldown(model_name):
+            logger.info("Skipping Gemini model '%s' (in 429 cooldown).", model_name)
+            continue
         try:
             response = await asyncio.wait_for(
                 client.aio.models.generate_content(
@@ -1286,11 +1337,7 @@ async def generate_daily_plan(
                 disclaimer=MEDICAL_DISCLAIMER,
             )
         except Exception as exc:
-            logger.warning(
-                "Gemini model '%s' failed (%s); trying next candidate.",
-                model_name,
-                type(exc).__name__,
-            )
+            record_gemini_failure(model_name, exc, caller="Planner")
 
     logger.warning(
         "All configured Gemini models failed; returning deterministic fallback plan."
