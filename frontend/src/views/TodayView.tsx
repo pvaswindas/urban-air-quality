@@ -35,6 +35,7 @@ import type {
 } from '../types/conditions';
 import type { LocationTarget, UserProfile } from '../types/profile';
 import { AirQualityMapCard } from '../components/AirQualityMapCard';
+import { HeroAtmosphere } from '../components/HeroAtmosphere';
 import { QuickVerdictCard } from '../components/QuickVerdictCard';
 import { ColdCoBanner, HouseholdShield } from '../components/SafetyCards';
 
@@ -197,6 +198,11 @@ export function TodayView({
   const dispersion = getDispersionMeta(
     conditions.weather.wind_kph,
     conditions.weather.wind_direction_deg,
+    {
+      feelsLikeC: conditions.weather.feels_like_c,
+      humidityPct: conditions.weather.humidity_pct,
+      dominantPollutant: conditions.naqi.dominant_pollutant,
+    },
   );
   const nextUp = buildNextUpBriefing(conditions, plan, accountSetup, profile);
   const wakingSummary = buildWakingHoursSummary(conditions);
@@ -249,9 +255,14 @@ export function TodayView({
         {/* Left: Personal Briefing Hero Card */}
         <section
           aria-labelledby="hero-naqi-heading"
-          className="surface-card flex flex-col justify-between gap-4 rounded-3xl border border-line bg-card p-5 sm:p-6 lg:col-span-5"
+          className="surface-card relative flex flex-col justify-between gap-4 overflow-hidden rounded-3xl border border-line bg-card p-5 sm:p-6 lg:col-span-5"
         >
-          <div className="space-y-3">
+          <HeroAtmosphere
+            naqiIndex={conditions.naqi.index}
+            bandLabel={bandMeta.label}
+            windKph={conditions.weather.wind_kph}
+          />
+          <div className="relative z-10 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
@@ -366,7 +377,7 @@ export function TodayView({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-muted">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-muted">
             <span className="tabular-nums">
               {formatTemp(conditions.weather.temp_c)} (feels{' '}
               {formatTemp(conditions.weather.feels_like_c)})
@@ -483,7 +494,7 @@ export function TodayView({
         </section>
       </div>
 
-      {/* 2. Full-Width Waking-Hours Air Strip (5 AM – 9 PM) */}
+      {/* 2. Full-Width Daytime Hourly Air Strip (5 AM – 9 PM) */}
       <section
         aria-labelledby="waking-hours-heading"
         className="surface-card rounded-3xl border border-line bg-card p-5 sm:p-6"
@@ -493,7 +504,7 @@ export function TodayView({
             id="waking-hours-heading"
             className="text-xs font-bold uppercase tracking-wider text-ink-muted"
           >
-            TODAY&apos;S WAKING HOURS · 5 AM – 9 PM
+            TODAY&apos;S HOURLY AIR
           </h2>
           <span className="text-xs text-ink-muted">
             Hourly air &amp; wind
@@ -507,6 +518,8 @@ export function TodayView({
                 key={slot.hour24}
                 data-testid={`waking-slot-${slot.hour24}`}
                 className={`flex min-w-[108px] shrink-0 flex-col justify-between gap-2 rounded-2xl border p-3 transition lg:min-w-0 lg:shrink ${
+                  slot.isPast ? 'opacity-50 ' : ''
+                }${
                   slot.isBest
                     ? 'border-accent bg-accent/10'
                     : slot.isNow
@@ -526,15 +539,23 @@ export function TodayView({
 
                 {(slot.isNow || slot.isBest) && (
                   <div className="flex flex-wrap gap-1">
-                    {slot.isNow && (
-                      <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-bold text-surface">
-                        Now
-                      </span>
-                    )}
-                    {slot.isBest && (
+                    {slot.isNow && slot.isBest ? (
                       <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-accent-ink">
-                        Best Window
+                        Now · Best
                       </span>
+                    ) : (
+                      <>
+                        {slot.isNow && (
+                          <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-bold text-surface">
+                            Now
+                          </span>
+                        )}
+                        {slot.isBest && (
+                          <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-accent-ink">
+                            Best Window
+                          </span>
+                        )}
+                      </>
                     )}
                   </div>
                 )}
@@ -556,7 +577,7 @@ export function TodayView({
           </div>
         ) : (
           <p className="mt-3 text-xs text-ink-muted">
-            Hourly waking-hour forecast is temporarily unavailable.
+            Today&apos;s hourly forecast is temporarily unavailable.
           </p>
         )}
 

@@ -19,6 +19,10 @@ import {
 } from './lib/api';
 import { useAuth } from './lib/auth';
 import { distanceKm } from './lib/geo';
+import {
+  COARSE_GPS_ACCURACY_METERS,
+  getAccuratePosition,
+} from './lib/location';
 import { useDisplayPreferences } from './lib/preferences';
 import {
   getDefaultProfile,
@@ -226,6 +230,7 @@ export function App(): JSX.Element {
     lat: number;
     lon: number;
     checkedAt: number;
+    accuracyMeters?: number;
   } | null>(null);
   const lastWatchCheckAtRef = useRef<number>(0);
 
@@ -546,22 +551,59 @@ export function App(): JSX.Element {
   };
 
   const applyLivePosition = useCallback(
-    (rawLat: number, rawLon: number, navigateToToday: boolean): void => {
+    (
+      rawLat: number,
+      rawLon: number,
+      navigateToToday: boolean,
+      accuracyMeters?: number,
+    ): void => {
+      const isCoarseFix =
+        accuracyMeters !== undefined &&
+        accuracyMeters > COARSE_GPS_ACCURACY_METERS;
+      const prev = lastLiveCoordsRef.current;
+      const hasRecentAccurateFix =
+        prev !== null &&
+        prev.accuracyMeters !== undefined &&
+        prev.accuracyMeters <= COARSE_GPS_ACCURACY_METERS &&
+        Date.now() - prev.checkedAt < 900_000;
+
+      if (isCoarseFix && hasRecentAccurateFix) {
+        setGpsFallbackNotice(
+          'Browser returned an approximate network location; keeping your accurate GPS position.',
+        );
+        return;
+      }
+
+      const defaultPlace = savedPlaces.find((p) => p.is_default) ?? savedPlaces[0];
+      if (isCoarseFix && !navigateToToday && defaultPlace !== undefined) {
+        return;
+      }
+
       const lat = Number(rawLat.toFixed(5));
       const lon = Number(rawLon.toFixed(5));
-      lastLiveCoordsRef.current = { lat, lon, checkedAt: Date.now() };
-      setGpsFallbackNotice(null);
+      lastLiveCoordsRef.current = {
+        lat,
+        lon,
+        checkedAt: Date.now(),
+        accuracyMeters,
+      };
+      setGpsFallbackNotice(
+        isCoarseFix
+          ? `Approximate network location (~${Math.max(1, Math.round(accuracyMeters / 1000))} km accuracy).`
+          : null,
+      );
       setIsSearchPreview(false);
       setErrorMessage('');
       void reverseGeocode(lat, lon)
         .then((rev) => {
+          const baseLabel = rev.area_name ?? rev.city;
           setActiveTarget({
             kind: 'live',
             lat,
             lon,
             areaName: rev.area_name,
-            city: rev.city,
-            label: rev.area_name ?? rev.city,
+            city: isCoarseFix ? `Approx · ${rev.city}` : rev.city,
+            label: isCoarseFix ? `Approx · ${baseLabel}` : baseLabel,
           });
           if (navigateToToday) {
             handleSelectView('today');
@@ -573,15 +615,15 @@ export function App(): JSX.Element {
             lat,
             lon,
             areaName: null,
-            city: 'Current Location',
-            label: 'Current Location',
+            city: isCoarseFix ? 'Approx · Current Location' : 'Current Location',
+            label: isCoarseFix ? 'Approx · Current Location' : 'Current Location',
           });
           if (navigateToToday) {
             handleSelectView('today');
           }
         });
     },
-    [handleSelectView],
+    [handleSelectView, savedPlaces],
   );
 
   const handleSilentGpsFallback = useCallback((): void => {
@@ -622,19 +664,22 @@ export function App(): JSX.Element {
     }
     setIsLoading(true);
     setErrorMessage('');
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
+    void getAccuratePosition({
+      settleMs: 3500,
+      desiredAccuracyMeters: 500,
+      timeoutMs: 10_000,
+    })
+      .then((coords) => {
         applyLivePosition(
-          position.coords.latitude,
-          position.coords.longitude,
+          coords.latitude,
+          coords.longitude,
           true,
+          coords.accuracy,
         );
-      },
-      () => {
+      })
+      .catch(() => {
         handleSilentGpsFallback();
-      },
-      { timeout: 8000 },
-    );
+      });
   };
 
   useEffect(() => {
@@ -656,7 +701,12 @@ export function App(): JSX.Element {
     const handleCoordsUpdate = (coords: GeolocationCoordinates): void => {
       const prev = lastLiveCoordsRef.current;
       if (prev === null) {
-        applyLivePosition(coords.latitude, coords.longitude, false);
+        applyLivePosition(
+          coords.latitude,
+          coords.longitude,
+          false,
+          coords.accuracy,
+        );
         return;
       }
       const movedKm = distanceKm(
@@ -666,7 +716,12 @@ export function App(): JSX.Element {
         coords.longitude,
       );
       if (movedKm > 2.0) {
-        applyLivePosition(coords.latitude, coords.longitude, false);
+        applyLivePosition(
+          coords.latitude,
+          coords.longitude,
+          false,
+          coords.accuracy,
+        );
       } else {
         lastLiveCoordsRef.current = { ...prev, checkedAt: Date.now() };
       }
@@ -914,19 +969,22 @@ export function App(): JSX.Element {
       applyGuestDefaultCity();
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
+    void getAccuratePosition({
+      settleMs: 2000,
+      desiredAccuracyMeters: 500,
+      timeoutMs: 4000,
+    })
+      .then((coords) => {
         applyLivePosition(
-          position.coords.latitude,
-          position.coords.longitude,
+          coords.latitude,
+          coords.longitude,
           true,
+          coords.accuracy,
         );
-      },
-      () => {
+      })
+      .catch(() => {
         applyGuestDefaultCity();
-      },
-      { timeout: 2500 },
-    );
+      });
   }, [activeTarget, applyLivePosition, handleSelectView]);
 
   const handleCheckInSuccess = (updatedMemory: MemoryResponse): void => {
@@ -1144,6 +1202,19 @@ export function App(): JSX.Element {
               className="rounded-2xl border border-rose-500/40 bg-rose-500/15 p-4 text-sm text-ink"
             >
               {errorMessage}
+            </div>
+          )}
+
+          {activeView === 'today' && gpsFallbackNotice !== null && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-elevated px-4 py-2.5 text-xs text-ink-muted">
+              <span>{gpsFallbackNotice}</span>
+              <button
+                type="button"
+                onClick={handleUseGeolocation}
+                className="min-h-[30px] rounded-full border border-line bg-card px-3 py-1 font-semibold text-ink transition hover:border-accent hover:text-accent-text"
+              >
+                Retry GPS
+              </button>
             </div>
           )}
 

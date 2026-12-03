@@ -915,8 +915,8 @@ export function OnboardingView({
                     Which daily habits should we check?
                   </h1>
                   <p className="text-xs leading-relaxed text-ink-muted sm:text-sm">
-                    Pick routines you care about today. All timings stay inside
-                    waking hours.
+                    Pick routines you care about today. All timings stay between
+                    5:00 AM and 9:00 PM.
                   </p>
                 </div>
 

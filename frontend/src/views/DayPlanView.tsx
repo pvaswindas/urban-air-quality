@@ -26,6 +26,7 @@ import {
   buildHouseholdContextPill,
   computePm25Naqi,
   extractHour24,
+  resolveCleanestWindow,
 } from '../lib/todayBriefing';
 import type {
   ConditionsResponse,
@@ -198,53 +199,20 @@ function getWakingSafeWindows(conditions: ConditionsResponse): {
   ventRange: string;
   bestStartHour: number;
 } {
+  const resolved = resolveCleanestWindow(conditions);
+  const startHr = extractHour24(resolved.startTime) ?? 15;
   const best = conditions.hourly_window.best_outdoor_window;
-  if (best !== null) {
-    const startHr = extractHour24(best.start_time);
-    const endHr = extractHour24(best.end_time);
-    if (
-      startHr !== null &&
-      endHr !== null &&
-      startHr >= 5 &&
-      startHr <= 21 &&
-      endHr >= 5 &&
-      endHr <= 21
-    ) {
-      const range = format12HourRange(best.start_time, best.end_time);
-      return {
-        outdoorRange: range,
-        outdoorNaqi: computePm25Naqi(best.avg_pm25),
-        ventRange: format12HourTime(best.start_time),
-        bestStartHour: startHr,
-      };
-    }
-  }
-
-  const wakingPoints = conditions.hourly_window.hourly_pm25_24h.filter((pt) => {
-    const hr = extractHour24(pt.time);
-    return hr !== null && hr >= 5 && hr <= 21;
-  });
-  if (wakingPoints.length > 0) {
-    const cleanest = wakingPoints.reduce((min, cur) =>
-      cur.pm2_5 < min.pm2_5 ? cur : min,
-    );
-    const cleanestHr = extractHour24(cleanest.time) ?? 15;
-    const endHr = Math.min(21, cleanestHr + 1);
-    const startStr = `${String(cleanestHr).padStart(2, '0')}:00`;
-    const endStr = `${String(endHr).padStart(2, '0')}:00`;
-    return {
-      outdoorRange: format12HourRange(startStr, endStr),
-      outdoorNaqi: computePm25Naqi(cleanest.pm2_5),
-      ventRange: format12HourTime(startStr),
-      bestStartHour: cleanestHr,
-    };
-  }
+  const outdoorNaqi =
+    best !== null ? computePm25Naqi(best.avg_pm25) : conditions.naqi.index;
 
   return {
-    outdoorRange: '3:00 PM – 4:30 PM',
-    outdoorNaqi: conditions.naqi.index,
-    ventRange: '3:00 PM',
-    bestStartHour: 15,
+    outdoorRange:
+      resolved.status === 'tomorrow_rollover'
+        ? `Tomorrow, ${resolved.rangeLabel}`
+        : resolved.rangeLabel,
+    outdoorNaqi,
+    ventRange: resolved.startLabel,
+    bestStartHour: startHr,
   };
 }
 
@@ -626,7 +594,7 @@ export function DayPlanView({
                   Your daily routines
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-muted">
-                  Checked against today&apos;s waking-hour air quality in{' '}
+                  Checked against today&apos;s air quality in{' '}
                   {headingText}
                 </p>
               </div>
@@ -1122,7 +1090,7 @@ export function DayPlanView({
                 </div>
               </div>
               <p className="text-[11px] text-ink-muted">
-                Daily habits are checked during waking hours (5:00 AM – 9:00 PM).
+                Daily habits are checked between 5:00 AM and 9:00 PM.
               </p>
 
               <div className="flex flex-wrap items-center gap-3">
