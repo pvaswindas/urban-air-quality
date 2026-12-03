@@ -56,7 +56,9 @@ def _resolve_rate_limit_bucket(
     settings: Settings,
 ) -> tuple[str, int] | None:
     """Map an API path to its rate-limit bucket and per-minute threshold."""
-    if path in {"/api/v1/plan", "/api/v1/assistant/chat"}:
+    if path == "/api/v1/assistant/chat":
+        return "assistant", settings.rate_limit_assistant_per_min
+    if path == "/api/v1/plan":
         return "plan", settings.rate_limit_plan_per_min
     if (
         path == "/api/v1/conditions"
@@ -119,8 +121,13 @@ def register_middlewares(app: FastAPI) -> None:
             if bucket_info is not None:
                 bucket_name, limit = bucket_info
                 client_ip = extract_client_ip(request)
+                rate_key = client_ip
+                if bucket_name == "assistant":
+                    guest_id = request.headers.get("x-guest-id", "").strip()
+                    if guest_id:
+                        rate_key = f"{client_ip}:{guest_id[:64]}"
                 allowed, retry_after = check_rate_limit(
-                    client_ip=client_ip,
+                    client_ip=rate_key,
                     bucket=bucket_name,
                     limit=limit,
                 )

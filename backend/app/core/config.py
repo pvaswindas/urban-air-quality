@@ -38,11 +38,13 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_primary_model: str = ""
     gemini_fallback_model: str = ""
+    plan_use_llm: bool = False
     openaq_api_key: str = ""
     gcp_project_id: str = ""
     firestore_enabled: bool = False
     rate_limit_enabled: bool = True
     rate_limit_plan_per_min: int = 15
+    rate_limit_assistant_per_min: int = 8
     rate_limit_default_per_min: int = 60
     firebase_web_api_key: str = ""
     firebase_auth_domain: str = ""
