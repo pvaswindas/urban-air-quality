@@ -56,12 +56,13 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
 
   useEffect(() => {
     const controller = new AbortController();
+    let cancelled = false;
     let unsubscribe: (() => void) | undefined;
 
     const init = async (): Promise<void> => {
       try {
         const cfg = await fetchAuthConfig(controller.signal);
-        if (controller.signal.aborted) {
+        if (cancelled || controller.signal.aborted) {
           return;
         }
         setContactEmail((cfg.contact_email ?? '').trim());
@@ -83,16 +84,22 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
               });
 
         const auth = getAuth(app);
+        if (cancelled) {
+          return;
+        }
         setFirebaseAuth(auth);
         setIsAuthEnabled(true);
 
         unsubscribe = onAuthStateChanged(auth, (user) => {
+          if (cancelled) {
+            return;
+          }
           setFirebaseUser(user);
           setIsAuthLoading(false);
           setAuthReady(true);
         });
       } catch {
-        if (!controller.signal.aborted) {
+        if (!cancelled && !controller.signal.aborted) {
           setIsAuthEnabled(false);
           setIsAuthLoading(false);
           setAuthReady(true);
@@ -103,6 +110,7 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
     void init();
 
     return () => {
+      cancelled = true;
       controller.abort();
       if (unsubscribe !== undefined) {
         unsubscribe();
@@ -137,6 +145,7 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
           // Non-fatal if guest had no data yet.
         });
     } catch (err: unknown) {
+      console.error('Google sign-in failed:', err);
       setAuthError(
         err instanceof Error
           ? err.message

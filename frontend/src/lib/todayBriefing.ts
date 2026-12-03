@@ -52,11 +52,24 @@ export interface WakingHourSlot {
   windKph: number | null;
   isNow: boolean;
   isBest: boolean;
+  isPast: boolean;
 }
 
 export interface WakingHoursSummary {
   slots: WakingHourSlot[];
   trendNote: string;
+}
+
+export interface CleanestWindowResolution {
+  status: 'active_now' | 'upcoming_today' | 'tomorrow_rollover';
+  startTime: string;
+  endTime: string;
+  startLabel: string;
+  endLabel: string;
+  rangeLabel: string;
+  displayLabel: string;
+  remainingMinutes: number | null;
+  compactStart: string;
 }
 
 export interface DispersionMeta {
@@ -254,62 +267,282 @@ export function getCardinalDirection(deg: number | null | undefined): string | n
   return dirs[Math.round(normalized / 45) % 8];
 }
 
+export interface DispersionOptions {
+  feelsLikeC?: number;
+  humidityPct?: number;
+  dominantPollutant?: string | null;
+}
+
 /**
- * Summarizes wind speed and direction into plain-language atmospheric dispersion.
+ * Summarizes wind speed, direction, and climate context into plain-language dispersion.
  */
 export function getDispersionMeta(
   windKph: number,
   windDirectionDeg?: number | null,
+  options: DispersionOptions = {},
 ): DispersionMeta {
   const cardinal = getCardinalDirection(windDirectionDeg);
+  const feelsLikeC = options.feelsLikeC ?? 20;
+  const humidityPct = options.humidityPct ?? 50;
+  const isWarm = feelsLikeC >= 26;
+  const isPm10 = (options.dominantPollutant ?? '').toLowerCase() === 'pm10';
+
+  const pollutantNoun = isWarm
+    ? isPm10
+      ? 'road dust'
+      : humidityPct >= 70
+        ? 'coastal haze'
+        : 'humid air'
+    : 'winter haze';
+
   if (windKph < 6) {
     return {
       level: 'Low',
-      takeaway: 'Too calm to clear winter haze',
+      takeaway: `Too calm to clear ${pollutantNoun}`,
       cardinal,
     };
   }
   if (windKph <= 15) {
     return {
       level: 'Moderate',
-      takeaway: 'Light breeze clears surface haze slowly',
+      takeaway: `Light breeze clears ${pollutantNoun} slowly`,
       cardinal,
     };
   }
   return {
     level: 'Good',
-    takeaway: 'Steady breeze sweeps trapped smoke away',
+    takeaway: `Steady breeze sweeps ${pollutantNoun} away`,
     cardinal,
+  };
+}
+
+function formatRemainingDuration(minutes: number): string {
+  if (minutes < 60) {
+    return `${minutes}m`;
+  }
+  const hrs = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return mins === 0 ? `${hrs}h` : `${hrs}h ${mins}m`;
+}
+
+function toHhmm(hour24: number): string {
+  const clamped = Math.max(0, Math.min(23, hour24));
+  return `${String(clamped).padStart(2, '0')}:00`;
+}
+
+function scoreWindowCandidate(
+  point: HourlyPm25Point,
+  feelsLikeC: number,
+): number {
+  const naqi = computePm25Naqi(point.pm2_5);
+  const wind = point.wind_kph ?? 0;
+  const windBonus = wind >= 6 && wind <= 20 ? -8 : 0;
+  const comfortPenalty = feelsLikeC > 38 || feelsLikeC < 10 ? 15 : 0;
+  return naqi + windBonus + comfortPenalty;
+}
+
+/**
+ * Resolves the cleanest 5 AM – 9 PM window using a strict 10-minute validity
+ * rule and seamless rollover to tomorrow's forecast when today's slots pass.
+ */
+export function resolveCleanestWindow(
+  conditions: ConditionsResponse,
+  now: Date = new Date(),
+): CleanestWindowResolution {
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const feelsLikeC = conditions.weather.feels_like_c;
+  const points = conditions.hourly_window.hourly_pm25_24h;
+
+  const firstDatePrefix =
+    points.length > 0 && /^\d{4}-\d{2}-\d{2}/.test(points[0].time)
+      ? points[0].time.slice(0, 10)
+      : null;
+
+  const todayCandidates: Array<{ hour: number; point: HourlyPm25Point; score: number }> = [];
+  const tomorrowCandidates: Array<{ hour: number; point: HourlyPm25Point; score: number }> = [];
+
+  for (const pt of points) {
+    const hr = extractHour24(pt.time);
+    if (hr === null || hr < 5 || hr > 21) {
+      continue;
+    }
+    const datePrefix = /^\d{4}-\d{2}-\d{2}/.test(pt.time)
+      ? pt.time.slice(0, 10)
+      : firstDatePrefix;
+    const isTomorrowPoint =
+      firstDatePrefix !== null &&
+      datePrefix !== null &&
+      datePrefix !== firstDatePrefix;
+    const score = scoreWindowCandidate(pt, feelsLikeC);
+    if (isTomorrowPoint) {
+      tomorrowCandidates.push({ hour: hr, point: pt, score });
+    } else {
+      todayCandidates.push({ hour: hr, point: pt, score });
+    }
+  }
+
+  const pickBestBlock = (
+    candidates: Array<{ hour: number; point: HourlyPm25Point; score: number }>,
+    minRemainingCheck: boolean,
+  ): { startHour: number; endHour: number } | null => {
+    const valid = minRemainingCheck
+      ? candidates.filter((c) => (c.hour + 1) * 60 - nowMinutes >= 10)
+      : candidates;
+    if (valid.length === 0) {
+      return null;
+    }
+    let best = valid[0];
+    for (const c of valid) {
+      if (c.score < best.score) {
+        best = c;
+      }
+    }
+    const sorted = [...valid].sort((a, b) => a.hour - b.hour);
+    const bestIdx = sorted.findIndex((c) => c.hour === best.hour);
+    let startHour = best.hour;
+    let endHour = Math.min(21, best.hour + 1);
+
+    if (
+      bestIdx + 1 < sorted.length &&
+      sorted[bestIdx + 1].hour === best.hour + 1 &&
+      sorted[bestIdx + 1].score <= best.score + 15
+    ) {
+      endHour = Math.min(21, sorted[bestIdx + 1].hour + 1);
+    } else if (
+      bestIdx - 1 >= 0 &&
+      sorted[bestIdx - 1].hour === best.hour - 1 &&
+      sorted[bestIdx - 1].score <= best.score + 15
+    ) {
+      startHour = sorted[bestIdx - 1].hour;
+    }
+    return { startHour, endHour: Math.max(startHour + 1, endHour) };
+  };
+
+  // Also check explicit backend best_outdoor_window if hourly points are sparse
+  const todayBlock = pickBestBlock(todayCandidates, true);
+  if (todayBlock !== null) {
+    const startTime = toHhmm(todayBlock.startHour);
+    const endTime = toHhmm(todayBlock.endHour);
+    const startLabel = format12HourTime(startTime);
+    const endLabel = format12HourTime(endTime);
+    const rangeLabel = format12HourRange(startTime, endTime);
+    const startMins = todayBlock.startHour * 60;
+    const endMins = todayBlock.endHour * 60;
+
+    if (startMins <= nowMinutes && endMins - nowMinutes >= 10) {
+      const remainingMinutes = endMins - nowMinutes;
+      return {
+        status: 'active_now',
+        startTime,
+        endTime,
+        startLabel,
+        endLabel,
+        rangeLabel,
+        displayLabel: `In cleanest window now · ${formatRemainingDuration(remainingMinutes)} left (until ${endLabel})`,
+        remainingMinutes,
+        compactStart: formatCompactHour(todayBlock.startHour),
+      };
+    }
+    return {
+      status: 'upcoming_today',
+      startTime,
+      endTime,
+      startLabel,
+      endLabel,
+      rangeLabel,
+      displayLabel: `Next cleanest time: ${rangeLabel}`,
+      remainingMinutes: null,
+      compactStart: formatCompactHour(todayBlock.startHour),
+    };
+  }
+
+  // Fallback check on backend's best_outdoor_window if hourly array had no valid today points
+  const backendBest = conditions.hourly_window.best_outdoor_window;
+  if (backendBest !== null && todayCandidates.length === 0) {
+    const bStart = extractHour24(backendBest.start_time) ?? 15;
+    const bEnd = extractHour24(backendBest.end_time) ?? Math.min(21, bStart + 2);
+    const endMins = bEnd * 60;
+    const startMins = bStart * 60;
+    if (endMins - nowMinutes >= 10) {
+      const startTime = toHhmm(bStart);
+      const endTime = toHhmm(bEnd);
+      const startLabel = format12HourTime(startTime);
+      const endLabel = format12HourTime(endTime);
+      const rangeLabel = format12HourRange(startTime, endTime);
+      if (startMins <= nowMinutes) {
+        const remainingMinutes = endMins - nowMinutes;
+        return {
+          status: 'active_now',
+          startTime,
+          endTime,
+          startLabel,
+          endLabel,
+          rangeLabel,
+          displayLabel: `In cleanest window now · ${formatRemainingDuration(remainingMinutes)} left (until ${endLabel})`,
+          remainingMinutes,
+          compactStart: formatCompactHour(bStart),
+        };
+      }
+      return {
+        status: 'upcoming_today',
+        startTime,
+        endTime,
+        startLabel,
+        endLabel,
+        rangeLabel,
+        displayLabel: `Next cleanest time: ${rangeLabel}`,
+        remainingMinutes: null,
+        compactStart: formatCompactHour(bStart),
+      };
+    }
+  }
+
+  // Roll over to tomorrow
+  const tomorrowBlock = pickBestBlock(tomorrowCandidates, false);
+  const tStartHour = tomorrowBlock?.startHour ?? 14;
+  const tEndHour = tomorrowBlock?.endHour ?? 16;
+  const tStartTime = toHhmm(tStartHour);
+  const tEndTime = toHhmm(tEndHour);
+  const tRange =
+    tomorrowBlock !== null
+      ? format12HourRange(tStartTime, tEndTime)
+      : (conditions.tomorrow_outlook?.best_window ?? '2:00 PM – 4:00 PM');
+
+  return {
+    status: 'tomorrow_rollover',
+    startTime: tStartTime,
+    endTime: tEndTime,
+    startLabel: format12HourTime(tStartTime),
+    endLabel: format12HourTime(tEndTime),
+    rangeLabel: tRange,
+    displayLabel: `Next cleanest time: Tomorrow, ${tRange}`,
+    remainingMinutes: null,
+    compactStart: formatCompactHour(tStartHour),
   };
 }
 
 /**
  * Builds the 1-line plain-language personal call placed beneath the NAQI spectrum bar.
  */
-export function buildPersonalCall(conditions: ConditionsResponse): string {
+export function buildPersonalCall(
+  conditions: ConditionsResponse,
+  now: Date = new Date(),
+): string {
   const naqi = conditions.naqi.index;
-  const best = conditions.hourly_window.best_outdoor_window;
-  const bestLabel =
-    best !== null ? format12HourRange(best.start_time, best.end_time) : null;
+  const resolved = resolveCleanestWindow(conditions, now);
 
   if (naqi > 300) {
-    return bestLabel !== null
-      ? `Avoid outdoor exertion today. Briefest low-haze slot is ${bestLabel}.`
-      : 'Avoid outdoor exertion today and keep indoor air filtered.';
+    return `Avoid outdoor exertion today. ${resolved.displayLabel}.`;
   }
   if (naqi > 200) {
-    return bestLabel !== null
-      ? `Skip heavy outdoor routines. Best air window is ${bestLabel}.`
-      : 'Keep outdoor trips short and wear a well-fitted N95 mask.';
+    return `Skip heavy outdoor routines. ${resolved.displayLabel}.`;
   }
   if (naqi > 100) {
-    return bestLabel !== null
-      ? `Go easy outdoors right now. Best air is ${bestLabel}.`
-      : 'Moderate dust outside — shorten brisk workouts and watch symptoms.';
+    return `Go easy outdoors right now. ${resolved.displayLabel}.`;
   }
-  return bestLabel !== null
-    ? `Air is comfortable outdoors. Cleanest window is ${bestLabel}.`
-    : 'Air is comfortable for walks, commutes, and airing out rooms.';
+  return resolved.status === 'active_now'
+    ? `Air is comfortable outdoors. ${resolved.displayLabel}.`
+    : `Air is comfortable for walks and errands. ${resolved.displayLabel}.`;
 }
 
 /**
@@ -321,13 +554,18 @@ export function buildNextUpBriefing(
   plan: PlanResponse,
   setup: UserSetup | null,
   profile: UserProfile,
+  now: Date = new Date(),
 ): NextUpBriefing {
   const naqi = conditions.naqi.index;
-  const best = conditions.hourly_window.best_outdoor_window;
+  const resolved = resolveCleanestWindow(conditions, now);
   const bestCompact =
-    best !== null ? formatCompactHour(extractHour24(best.start_time) ?? 15) : null;
+    resolved.status === 'tomorrow_rollover'
+      ? `Tomorrow ${resolved.compactStart}`
+      : resolved.compactStart;
   const bestRange =
-    best !== null ? format12HourRange(best.start_time, best.end_time) : null;
+    resolved.status === 'tomorrow_rollover'
+      ? `Tomorrow, ${resolved.rangeLabel}`
+      : resolved.rangeLabel;
 
   const userActivities = [
     ...((setup?.lifestyle.activities.length ?? 0) > 0
@@ -361,7 +599,7 @@ export function buildNextUpBriefing(
     .sort((a, b) => a.preferred_time.localeCompare(b.preferred_time));
 
   const hasSavedRoutines = wakingUserRoutines.length > 0;
-  const currentHour = new Date().getHours();
+  const currentHour = now.getHours();
   const nextUserRoutine =
     wakingUserRoutines.find((r) => r.hour >= currentHour) ??
     wakingUserRoutines[0] ??
@@ -388,18 +626,22 @@ export function buildNextUpBriefing(
       ? format12HourTime(nextUserRoutine.preferred_time)
       : firstPlanBlock !== null
         ? firstPlanBlock.time_label
-        : (bestRange ?? 'Today');
+        : bestRange;
 
-  let statusLabel = 'Safe';
+  let statusLabel =
+    resolved.status === 'active_now' ? 'Cleanest Window Now' : 'Safe';
   let statusClass = 'status-badge-good';
   if (naqi > 200) {
     statusLabel =
-      bestCompact !== null && (nextUserRoutine?.outdoor ?? true)
+      resolved.status !== 'active_now' && (nextUserRoutine?.outdoor ?? true)
         ? `Shift to ${bestCompact}`
         : 'Wear N95';
     statusClass = 'status-badge-verypoor';
   } else if (naqi > 100) {
-    if (bestCompact !== null && (nextUserRoutine?.outdoor ?? true)) {
+    if (resolved.status === 'active_now') {
+      statusLabel = 'Best Air Now';
+      statusClass = 'status-badge-moderate';
+    } else if (nextUserRoutine?.outdoor ?? true) {
       statusLabel = `Shift to ${bestCompact}`;
       statusClass = 'status-badge-moderate';
     } else {
@@ -417,7 +659,7 @@ export function buildNextUpBriefing(
       'If you still go: wear a sealed N95/FFP2 mask, avoid main roads, and shorten the trip.';
   } else if (naqi > 100) {
     fallbackLine =
-      conditions.weather.feels_like_c <= 15
+      conditions.weather.feels_like_c <= 16
         ? 'If you still go: keep effort gentle, layer up against chill, and carry an N95.'
         : 'If you still go: keep breathing steady, pick quieter lanes, and watch for irritation.';
   } else if (conditions.weather.feels_like_c <= 13.8) {
@@ -431,9 +673,20 @@ export function buildNextUpBriefing(
   const hasPurifier =
     profile.hasAirPurifier ||
     Boolean(setup?.home_gear.indoor_devices.includes('hepa_purifier'));
+  const hasKids = (setup?.members ?? []).some(
+    (m) => m.age_group === 'child' || m.age_group === 'infant',
+  );
+  const hasSeniors = (setup?.members ?? []).some((m) => m.age_group === 'senior');
+  const hasAsthma = (setup?.members ?? []).some((m) =>
+    m.conditions.includes('asthma') || m.conditions.includes('copd'),
+  );
+  const needsN95Chip =
+    naqi >= 201 ||
+    (naqi >= 151 && (hasAsthma || hasSeniors || hasKids)) ||
+    conditions.safety.mask_tier === 'n95_mandatory';
 
   const chips: PrecautionChip[] = [];
-  if (naqi > 100 || conditions.safety.mask_tier !== 'none') {
+  if (needsN95Chip) {
     chips.push({
       id: 'n95_mask',
       label: 'N95 Mask',
@@ -443,10 +696,7 @@ export function buildNextUpBriefing(
   chips.push({
     id: 'windows',
     label: naqi > 100 ? 'Shut Windows' : 'Air Out 20m',
-    detail:
-      naqi > 100
-        ? 'Block outdoor haze'
-        : (bestRange ?? 'Brief cross-ventilation'),
+    detail: naqi > 100 ? 'Block outdoor haze' : bestRange,
   });
   if (hasPurifier) {
     chips.push({
@@ -461,14 +711,13 @@ export function buildNextUpBriefing(
       detail: 'Run while cooking',
     });
   }
-  if (conditions.weather.feels_like_c <= 15) {
+  if (conditions.weather.feels_like_c <= 16) {
     chips.push({
       id: 'warm_layer',
       label: 'Warm Layer',
       detail: 'Protect airways from chill',
     });
-  }
-  if (chips.length < 3 && conditions.weather.feels_like_c >= 26) {
+  } else if (conditions.weather.feels_like_c >= 30) {
     chips.push({
       id: 'water_bottle',
       label: 'Water Bottle',
@@ -483,21 +732,23 @@ export function buildNextUpBriefing(
     });
   }
 
-  const hasKids = (setup?.members ?? []).some(
-    (m) => m.age_group === 'child' || m.age_group === 'infant',
-  );
-  const hasSeniors = (setup?.members ?? []).some((m) => m.age_group === 'senior');
+  const futureWalkPrompt =
+    currentHour < 18
+      ? `Walk at ${formatCompactHour(Math.max(currentHour + 1, 17))}?`
+      : 'Best time tomorrow?';
 
   const quickAsks: string[] = [
     nextUserRoutine !== null
       ? `Best time for ${nextUserRoutine.name.toLowerCase()}?`
-      : 'Walk at 6 PM?',
+      : futureWalkPrompt,
     'Air out rooms?',
     hasKids
       ? 'Safe for kids?'
       : hasSeniors
         ? 'Safe for parents?'
-        : 'Should I skip my run?',
+        : naqi > 100
+          ? "What's causing dust?"
+          : 'Safe to step out now?',
   ];
 
   return {
@@ -513,10 +764,12 @@ export function buildNextUpBriefing(
 }
 
 /**
- * Builds the 5 AM – 9 PM waking-hours slot row (2-hour cadence) and trend summary.
+ * Builds the 5 AM – 9 PM daytime hourly air strip (2-hour cadence), calibrated
+ * to the live sensor NAQI at `Now` and smoothed across the next 2 slots.
  */
 export function buildWakingHoursSummary(
   conditions: ConditionsResponse,
+  now: Date = new Date(),
 ): WakingHoursSummary {
   const points = conditions.hourly_window.hourly_pm25_24h;
   const mappedPoints: Array<{ hour24: number; point: HourlyPm25Point }> = [];
@@ -528,10 +781,11 @@ export function buildWakingHoursSummary(
     }
   }
 
+  const resolved = resolveCleanestWindow(conditions, now);
   const bestHour =
-    conditions.hourly_window.best_outdoor_window !== null
-      ? extractHour24(conditions.hourly_window.best_outdoor_window.start_time)
-      : null;
+    resolved.status === 'tomorrow_rollover'
+      ? null
+      : extractHour24(resolved.startTime);
 
   const slots: WakingHourSlot[] = [];
   for (const targetHour of WAKING_SLOT_HOURS) {
@@ -554,12 +808,13 @@ export function buildWakingHoursSummary(
           : null,
       isNow: false,
       isBest: false,
+      isPast: false,
     });
   }
 
+  let nowIdx = 0;
   if (slots.length > 0) {
-    const currentHour = new Date().getHours();
-    let nowIdx = 0;
+    const currentHour = now.getHours();
     let smallestNowDiff = Infinity;
     for (let i = 0; i < slots.length; i += 1) {
       const diff = Math.abs(slots[i].hour24 - currentHour);
@@ -570,41 +825,67 @@ export function buildWakingHoursSummary(
     }
     slots[nowIdx].isNow = true;
 
-    let bestIdx = 0;
+    // Live sensor calibration at Now, decaying over +1 and +2 slots.
+    const liveNaqi = conditions.naqi.index;
+    const rawNowNaqi = slots[nowIdx].naqi;
+    const offset = liveNaqi - rawNowNaqi;
+    const weights: Array<[number, number]> = [
+      [0, 1.0],
+      [1, 0.65],
+      [2, 0.3],
+    ];
+    for (const [delta, weight] of weights) {
+      const idx = nowIdx + delta;
+      if (idx >= 0 && idx < slots.length) {
+        const calibrated = Math.min(
+          500,
+          Math.max(0, Math.round(slots[idx].naqi + offset * weight)),
+        );
+        slots[idx].naqi = calibrated;
+        slots[idx].band = getCpcbBandMeta(calibrated);
+      }
+    }
+
+    for (let i = 0; i < slots.length; i += 1) {
+      if (i < nowIdx && slots[i].hour24 < currentHour) {
+        slots[i].isPast = true;
+      }
+    }
+
     if (bestHour !== null) {
+      let bestIdx = 0;
       let smallestBestDiff = Infinity;
       for (let i = 0; i < slots.length; i += 1) {
+        if (slots[i].isPast) {
+          continue;
+        }
         const diff = Math.abs(slots[i].hour24 - bestHour);
         if (diff < smallestBestDiff) {
           smallestBestDiff = diff;
           bestIdx = i;
         }
       }
-    } else {
-      let lowestNaqi = Infinity;
-      for (let i = 0; i < slots.length; i += 1) {
-        if (slots[i].naqi < lowestNaqi) {
-          lowestNaqi = slots[i].naqi;
-          bestIdx = i;
-        }
-      }
+      slots[bestIdx].isBest = true;
     }
-    slots[bestIdx].isBest = true;
   }
 
+  const upcomingSlots = slots.slice(nowIdx, nowIdx + 4);
+  const steadyGood =
+    upcomingSlots.length >= 2 && upcomingSlots.every((s) => s.naqi <= 100);
+
   const worst = conditions.hourly_window.worst_smog_window;
-  const best = conditions.hourly_window.best_outdoor_window;
   const worstLabel =
     worst !== null ? format12HourRange(worst.start_time, worst.end_time) : null;
-  const bestLabel =
-    best !== null ? format12HourRange(best.start_time, best.end_time) : null;
 
-  let trendNote =
-    'Hourly waking-hour forecast highlights when outdoor air clears.';
-  if (worstLabel !== null && bestLabel !== null) {
-    trendNote = `Smog tends to build around ${worstLabel}, while the cleanest window opens around ${bestLabel}.`;
-  } else if (bestLabel !== null) {
-    trendNote = `Cleanest waking-hour breeze arrives around ${bestLabel}.`;
+  let trendNote: string;
+  if (steadyGood) {
+    trendNote = 'Steady comfortable air expected over the next few hours.';
+  } else if (resolved.status === 'tomorrow_rollover') {
+    trendNote = `${resolved.displayLabel}. Evening air stays elevated tonight.`;
+  } else if (worstLabel !== null) {
+    trendNote = `Heavier haze builds around ${worstLabel}. ${resolved.displayLabel}.`;
+  } else {
+    trendNote = `${resolved.displayLabel}.`;
   }
 
   return { slots, trendNote };
