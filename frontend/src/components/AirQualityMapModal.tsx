@@ -38,35 +38,10 @@ interface AirQualityMapModalProps {
   onAskAssistantAboutArea: (areaName: string, naqi: number) => void;
 }
 
-function buildRasterBasemapStyle(
-  theme: 'dark' | 'light',
-): maplibregl.StyleSpecification {
-  const variant = theme === 'light' ? 'light_all' : 'dark_all';
-  return {
-    version: 8,
-    sources: {
-      'carto-raster': {
-        type: 'raster',
-        tiles: [
-          `https://a.basemaps.cartocdn.com/${variant}/{z}/{x}/{y}@2x.png`,
-          `https://b.basemaps.cartocdn.com/${variant}/{z}/{x}/{y}@2x.png`,
-          `https://c.basemaps.cartocdn.com/${variant}/{z}/{x}/{y}@2x.png`,
-        ],
-        tileSize: 256,
-        attribution: '© OpenStreetMap contributors © CARTO',
-      },
-    },
-    layers: [
-      {
-        id: 'carto-raster-layer',
-        type: 'raster',
-        source: 'carto-raster',
-        minzoom: 0,
-        maxzoom: 19,
-      },
-    ],
-  };
-}
+const OPENFREEMAP_STYLES = {
+  dark: 'https://tiles.openfreemap.org/styles/dark',
+  light: 'https://tiles.openfreemap.org/styles/positron',
+} as const;
 
 const CPCB_LEGEND: ReadonlyArray<{ label: string; color: string }> = [
   { label: 'Good', color: '#10b981' },
@@ -112,6 +87,53 @@ function getAdvisoryLine(naqi: number): string {
   return 'Severe air hazard. Stay indoors with filtered air and avoid outdoor exposure.';
 }
 
+function isDarkBadgeText(naqi: number): boolean {
+  return naqi <= 200;
+}
+
+function boostDarkBasemapContrast(map: maplibregl.Map): void {
+  const style = map.getStyle();
+  if (!style?.layers) {
+    return;
+  }
+  for (const layer of style.layers) {
+    const id = layer.id.toLowerCase();
+    try {
+      if (layer.type === 'background') {
+        map.setPaintProperty(layer.id, 'background-color', '#141b26');
+      } else if (
+        layer.type === 'fill' &&
+        (id.includes('water') || id.includes('ocean') || id.includes('lake'))
+      ) {
+        map.setPaintProperty(layer.id, 'fill-color', '#0b1628');
+      } else if (
+        layer.type === 'line' &&
+        (id.includes('water') || id.includes('river') || id.includes('canal'))
+      ) {
+        map.setPaintProperty(layer.id, 'line-color', '#0b1628');
+      } else if (
+        layer.type === 'fill' &&
+        (id.includes('land') || id.includes('park') || id.includes('earth'))
+      ) {
+        map.setPaintProperty(layer.id, 'fill-color', '#141b26');
+      } else if (layer.type === 'line' && id.includes('motorway')) {
+        map.setPaintProperty(layer.id, 'line-color', '#92623a');
+      } else if (
+        layer.type === 'line' &&
+        (id.includes('trunk') || id.includes('primary'))
+      ) {
+        map.setPaintProperty(layer.id, 'line-color', '#64748b');
+      } else if (layer.type === 'symbol' && id.includes('place')) {
+        map.setPaintProperty(layer.id, 'text-color', '#cbd5e1');
+        map.setPaintProperty(layer.id, 'text-halo-color', '#0d1320');
+        map.setPaintProperty(layer.id, 'text-halo-width', 1.5);
+      }
+    } catch {
+      // Ignore layers whose paint properties differ from standard schema.
+    }
+  }
+}
+
 function buildHeatmapGeoJson(
   points: MapHeatmapPoint[],
 ): GeoJSON.FeatureCollection<GeoJSON.Point> {
@@ -132,32 +154,9 @@ function buildHeatmapGeoJson(
   };
 }
 
-function buildStationGeoJson(
-  stations: MapStation[],
-): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  return {
-    type: 'FeatureCollection',
-    features: stations.map((st) => ({
-      type: 'Feature',
-      geometry: {
-        type: 'Point',
-        coordinates: [st.lon, st.lat],
-      },
-      properties: {
-        id: st.id,
-        name: st.name,
-        naqi: st.naqi,
-        pm2_5: st.pm2_5 ?? 0,
-        weight: Math.min(1, Math.max(0.1, st.naqi / 500)),
-        color: getCpcbBandMeta(st.naqi).barColor,
-      },
-    })),
-  };
-}
-
 /**
- * Lazy-mounted full-screen MapLibre GL JS overlay with theme-aware CARTO basemaps,
- * zoom clamping (5-11), 400ms debounced moveend caching, and clean non-WebGL fallback.
+ * Lazy-mounted full-screen MapLibre GL JS overlay with theme-aware OpenFreeMap basemaps,
+ * zoom clamping (5-12), 400ms debounced moveend caching, and clean non-WebGL fallback.
  */
 export function AirQualityMapModal({
   conditions,
@@ -172,6 +171,8 @@ export function AirQualityMapModal({
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const stationMarkersRef = useRef<Map<number, maplibregl.Marker>>(new Map());
+  const userMarkerRef = useRef<maplibregl.Marker | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
 
@@ -205,10 +206,10 @@ export function AirQualityMapModal({
   const heatmapRef = useRef<MapHeatmapPoint[]>(heatmapPoints);
   heatmapRef.current = heatmapPoints;
 
-  const basemapStyle = useMemo(
-    () => buildRasterBasemapStyle(resolvedTheme === 'light' ? 'light' : 'dark'),
-    [resolvedTheme],
-  );
+  const basemapStyle =
+    resolvedTheme === 'light'
+      ? OPENFREEMAP_STYLES.light
+      : OPENFREEMAP_STYLES.dark;
 
   // Escape key closes overlay
   useEffect(() => {
@@ -299,6 +300,7 @@ export function AirQualityMapModal({
       map: maplibregl.Map,
       items: MapStation[],
       heatmapItems: MapHeatmapPoint[],
+      activeStationId: number | null,
     ) => {
       const heatmapGeoJson = buildHeatmapGeoJson(heatmapItems);
       const heatmapSource = map.getSource('air-heatmap') as
@@ -318,65 +320,81 @@ export function AirQualityMapModal({
           paint: {
             'circle-radius': [
               'interpolate',
-              ['linear'],
+              ['exponential', 2],
               ['zoom'],
-              5,
-              36,
+              6,
+              45,
               9,
-              64,
+              130,
+              11,
+              240,
               12,
-              96,
+              340,
             ],
             'circle-color': ['get', 'color'],
-            'circle-blur': 0.85,
-            'circle-opacity': 0.42,
+            'circle-blur': 1,
+            'circle-opacity': 0.28,
           },
         });
       }
 
-      const geoJson = buildStationGeoJson(items);
-      const source = map.getSource('air-stations') as
-        | maplibregl.GeoJSONSource
-        | undefined;
-      if (source !== undefined) {
-        source.setData(geoJson);
-        return;
+      // Sync numbered HTML station markers cleanly without external glyph dependencies
+      const nextIds = new Set(items.map((s) => s.id));
+      for (const [id, marker] of stationMarkersRef.current.entries()) {
+        if (!nextIds.has(id)) {
+          marker.remove();
+          stationMarkersRef.current.delete(id);
+        }
       }
 
-      map.addSource('air-stations', {
-        type: 'geojson',
-        data: geoJson,
-      });
+      for (const st of items) {
+        const band = getCpcbBandMeta(st.naqi);
+        const isSelected = activeStationId === st.id;
+        const textColor = isDarkBadgeText(st.naqi) ? '#0f172a' : '#ffffff';
+        const existing = stationMarkersRef.current.get(st.id);
 
-      map.addLayer({
-        id: 'station-circles',
-        type: 'circle',
-        source: 'air-stations',
-        paint: {
-          'circle-radius': 12,
-          'circle-color': ['get', 'color'],
-          'circle-stroke-width': 2.5,
-          'circle-stroke-color': '#ffffff',
-        },
-      });
-
-      map.on('click', 'station-circles', (event: maplibregl.MapLayerMouseEvent) => {
-        const feature = event.features?.[0];
-        const clickedId = feature?.properties?.['id'];
-        if (typeof clickedId === 'number') {
-          const match = stationsRef.current.find((s) => s.id === clickedId);
-          if (match !== undefined) {
-            setSelectedStation(match);
-          }
+        if (existing !== undefined) {
+          const btn = existing.getElement();
+          btn.style.backgroundColor = band.barColor;
+          btn.style.color = textColor;
+          btn.style.transform = isSelected ? 'scale(1.12)' : 'scale(1)';
+          btn.style.boxShadow = isSelected
+            ? '0 0 0 4px rgba(255, 199, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.4)'
+            : '0 2px 8px rgba(0, 0, 0, 0.35)';
+          btn.textContent = String(st.naqi);
+          existing.setLngLat([st.lon, st.lat]);
+        } else {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.setAttribute('aria-label', `${st.name}: NAQI ${st.naqi}`);
+          btn.textContent = String(st.naqi);
+          btn.style.minWidth = '30px';
+          btn.style.height = '30px';
+          btn.style.padding = '0 7px';
+          btn.style.borderRadius = '9999px';
+          btn.style.border = '2px solid #ffffff';
+          btn.style.backgroundColor = band.barColor;
+          btn.style.color = textColor;
+          btn.style.fontFamily = '"Plus Jakarta Sans", system-ui, sans-serif';
+          btn.style.fontSize = '11px';
+          btn.style.fontWeight = '800';
+          btn.style.cursor = 'pointer';
+          btn.style.transition = 'transform 150ms ease, box-shadow 150ms ease';
+          btn.style.transform = isSelected ? 'scale(1.12)' : 'scale(1)';
+          btn.style.boxShadow = isSelected
+            ? '0 0 0 4px rgba(255, 199, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.4)'
+            : '0 2px 8px rgba(0, 0, 0, 0.35)';
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const match = stationsRef.current.find((item) => item.id === st.id);
+            setSelectedStation(match ?? st);
+          });
+          const marker = new maplibregl.Marker({ element: btn })
+            .setLngLat([st.lon, st.lat])
+            .addTo(map);
+          stationMarkersRef.current.set(st.id, marker);
         }
-      });
-
-      map.on('mouseenter', 'station-circles', () => {
-        map.getCanvas().style.cursor = 'pointer';
-      });
-      map.on('mouseleave', 'station-circles', () => {
-        map.getCanvas().style.cursor = '';
-      });
+      }
     },
     [],
   );
@@ -417,8 +435,48 @@ export function AirQualityMapModal({
 
     mapRef.current = map;
 
+    map.on('style.load', () => {
+      if (resolvedTheme !== 'light') {
+        boostDarkBasemapContrast(map);
+      }
+    });
+
     map.on('load', () => {
-      syncMapLayers(map, stationsRef.current, heatmapRef.current);
+      if (resolvedTheme !== 'light') {
+        boostDarkBasemapContrast(map);
+      }
+      // Distinct pulsing user location marker
+      const pulseEl = document.createElement('div');
+      pulseEl.style.position = 'relative';
+      pulseEl.style.width = '18px';
+      pulseEl.style.height = '18px';
+      pulseEl.style.pointerEvents = 'none';
+      const halo = document.createElement('span');
+      halo.className =
+        'absolute inset-0 animate-ping rounded-full bg-amber-400 opacity-55';
+      const dot = document.createElement('span');
+      dot.style.position = 'relative';
+      dot.style.display = 'block';
+      dot.style.width = '14px';
+      dot.style.height = '14px';
+      dot.style.margin = '2px';
+      dot.style.borderRadius = '9999px';
+      dot.style.border = '2.5px solid #ffffff';
+      dot.style.backgroundColor = '#ffc700';
+      dot.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.45)';
+      pulseEl.appendChild(halo);
+      pulseEl.appendChild(dot);
+
+      userMarkerRef.current = new maplibregl.Marker({ element: pulseEl })
+        .setLngLat([conditions.location.lon, conditions.location.lat])
+        .addTo(map);
+
+      syncMapLayers(
+        map,
+        stationsRef.current,
+        heatmapRef.current,
+        selectedStation?.id ?? null,
+      );
     });
 
     map.on('moveend', () => {
@@ -441,26 +499,35 @@ export function AirQualityMapModal({
       if (fetchAbortRef.current !== null) {
         fetchAbortRef.current.abort();
       }
+      for (const marker of stationMarkersRef.current.values()) {
+        marker.remove();
+      }
+      stationMarkersRef.current.clear();
+      if (userMarkerRef.current !== null) {
+        userMarkerRef.current.remove();
+        userMarkerRef.current = null;
+      }
       map.remove();
       mapRef.current = null;
     };
   }, [
     webglSupported,
     basemapStyle,
+    resolvedTheme,
     conditions.location.lat,
     conditions.location.lon,
     scheduleBoundsFetch,
     syncMapLayers,
   ]);
 
-  // Keep GeoJSON layers updated whenever stations or heatmapPoints change
+  // Keep GeoJSON layers and numbered markers updated whenever data or selection changes
   useEffect(() => {
     const map = mapRef.current;
     if (map === null || !map.isStyleLoaded()) {
       return;
     }
-    syncMapLayers(map, stations, heatmapPoints);
-  }, [stations, heatmapPoints, syncMapLayers]);
+    syncMapLayers(map, stations, heatmapPoints, selectedStation?.id ?? null);
+  }, [stations, heatmapPoints, selectedStation, syncMapLayers]);
 
   const handleZoomDelta = (delta: number): void => {
     const nextZoom = Math.max(5, Math.min(12, zoomLevel + delta));

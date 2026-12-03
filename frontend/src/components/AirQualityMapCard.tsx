@@ -93,7 +93,7 @@ export function AirQualityMapCard({
 
   const topThreeStations = useMemo(() => stations.slice(0, 3), [stations]);
   const centerBand = getCpcbBandMeta(conditions.naqi.index);
-  const cartoVariant = resolvedTheme === 'light' ? 'light_all' : 'dark_all';
+  const isDarkMap = resolvedTheme !== 'light';
 
   const tileGrid = useMemo(() => {
     const n = 2 ** PREVIEW_TILE_ZOOM;
@@ -113,63 +113,66 @@ export function AirQualityMapCard({
         const tx = (((startX + col) % n) + n) % n;
         tiles.push({
           key: `${PREVIEW_TILE_ZOOM}-${tx}-${ty}`,
-          url: `https://a.basemaps.cartocdn.com/${cartoVariant}/${PREVIEW_TILE_ZOOM}/${tx}/${ty}@2x.png`,
+          url: `https://tile.openstreetmap.org/${PREVIEW_TILE_ZOOM}/${tx}/${ty}.png`,
         });
       }
     }
 
-    const project = (ptLat: number, ptLon: number): { xPct: number; yPct: number } => {
-      const px = ((lonToTileX(ptLon, PREVIEW_TILE_ZOOM) - startX) / 3) * 100;
-      const py = ((latToTileY(ptLat, PREVIEW_TILE_ZOOM) - startY) / 2) * 100;
-      return { xPct: px, yPct: py };
+    const centerPixelX = (centerX - startX) * 256;
+    const centerPixelY = (centerY - startY) * 256;
+
+    const project = (
+      ptLat: number,
+      ptLon: number,
+    ): { dxPx: number; dyPx: number } => {
+      const px = (lonToTileX(ptLon, PREVIEW_TILE_ZOOM) - startX) * 256;
+      const py = (latToTileY(ptLat, PREVIEW_TILE_ZOOM) - startY) * 256;
+      return {
+        dxPx: px - centerPixelX,
+        dyPx: py - centerPixelY,
+      };
     };
 
-    return { tiles, project, center: project(lat, lon) };
-  }, [cartoVariant, lat, lon]);
+    return {
+      tiles,
+      centerPixelX,
+      centerPixelY,
+      project,
+    };
+  }, [lat, lon]);
 
   const projectedHeatmap = useMemo(() => {
-    return heatmapPoints
-      .map((pt, idx) => {
-        const { xPct, yPct } = tileGrid.project(pt.lat, pt.lon);
-        return {
-          key: `hm-${idx}`,
-          xPct,
-          yPct,
-          color: getCpcbBandMeta(pt.naqi).barColor,
-        };
-      })
-      .filter(
-        (item) =>
-          item.xPct >= -15 &&
-          item.xPct <= 115 &&
-          item.yPct >= -15 &&
-          item.yPct <= 115,
-      );
+    return heatmapPoints.map((pt, idx) => {
+      const { dxPx, dyPx } = tileGrid.project(pt.lat, pt.lon);
+      return {
+        key: `hm-${idx}`,
+        dxPx,
+        dyPx,
+        color: getCpcbBandMeta(pt.naqi).barColor,
+      };
+    });
   }, [heatmapPoints, tileGrid]);
 
   const projectedDots = useMemo(() => {
     const placed: Array<{
       station: MapStation;
-      xPct: number;
-      yPct: number;
+      dxPx: number;
+      dyPx: number;
       band: ReturnType<typeof getCpcbBandMeta>;
     }> = [];
 
     for (const st of stations.slice(0, 8)) {
-      const raw = tileGrid.project(st.lat, st.lon);
-      const xPct = Math.max(8, Math.min(92, raw.xPct));
-      const yPct = Math.max(12, Math.min(88, raw.yPct));
+      const { dxPx, dyPx } = tileGrid.project(st.lat, st.lon);
+      if (Math.abs(dxPx) > 260 || Math.abs(dyPx) > 130) {
+        continue;
+      }
 
       // Avoid colliding directly with the active location pin or another station badge
-      const distToCenter = Math.hypot(
-        xPct - tileGrid.center.xPct,
-        yPct - tileGrid.center.yPct,
-      );
-      if (distToCenter < 7) {
+      if (Math.hypot(dxPx, dyPx) < 26) {
         continue;
       }
       const collidesWithPlaced = placed.some(
-        (other) => Math.hypot(xPct - other.xPct, yPct - other.yPct) < 8,
+        (other) => Math.hypot(dxPx - other.dxPx, dyPx - other.dyPx) < 28,
       );
       if (collidesWithPlaced) {
         continue;
@@ -177,8 +180,8 @@ export function AirQualityMapCard({
 
       placed.push({
         station: st,
-        xPct,
-        yPct,
+        dxPx,
+        dyPx,
         band: getCpcbBandMeta(st.naqi),
       });
     }
@@ -191,21 +194,39 @@ export function AirQualityMapCard({
         isCompact ? 'h-[180px]' : 'h-[320px]'
       }`}
     >
-      {/* 3x2 Real CARTO Raster Tile Backdrop */}
+      {/* 3x2 Real OpenStreetMap Raster Tile Backdrop (exact 256x256 pixel grid) */}
       {!tileFailed && (
         <div
           aria-hidden="true"
-          className="absolute inset-0 grid grid-cols-3 grid-rows-2"
+          style={{
+            position: 'absolute',
+            left: '50%',
+            top: '50%',
+            width: '768px',
+            height: '512px',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 256px)',
+            gridTemplateRows: 'repeat(2, 256px)',
+            transform: `translate(${-tileGrid.centerPixelX}px, ${-tileGrid.centerPixelY}px)`,
+            ...(isDarkMap
+              ? {
+                  filter:
+                    'invert(100%) hue-rotate(180deg) brightness(88%) contrast(92%) saturate(65%)',
+                }
+              : {}),
+          }}
         >
           {tileGrid.tiles.map((tile) => (
             <img
               key={tile.key}
               src={tile.url}
+              width={256}
+              height={256}
               alt=""
               loading="lazy"
               decoding="async"
               onError={() => setTileFailed(true)}
-              className="h-full w-full object-cover select-none"
+              className="block h-[256px] w-[256px] max-w-none select-none"
             />
           ))}
         </div>
@@ -216,33 +237,36 @@ export function AirQualityMapCard({
         <div
           aria-hidden="true"
           style={{
-            background: `radial-gradient(circle at ${tileGrid.center.xPct}% ${tileGrid.center.yPct}%, ${centerBand.barColor}28, transparent 62%)`,
+            background: `radial-gradient(circle at 50% 50%, ${centerBand.barColor}28, transparent 62%)`,
           }}
           className="absolute inset-0 bg-elevated"
         />
       )}
 
-      {/* Subtle translucent regional heatmap glows */}
+      {/* Soft translucent regional atmospheric tint */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         {projectedHeatmap.map((hm) => (
           <span
             key={hm.key}
             style={{
-              left: `${hm.xPct}%`,
-              top: `${hm.yPct}%`,
-              background: `radial-gradient(circle, ${hm.color}42 0%, ${hm.color}16 45%, transparent 72%)`,
+              left: `calc(50% + ${hm.dxPx}px)`,
+              top: `calc(50% + ${hm.dyPx}px)`,
+              background: `radial-gradient(circle, ${hm.color}38 0%, ${hm.color}14 45%, transparent 72%)`,
             }}
-            className="absolute h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full"
+            className="absolute h-48 w-48 -translate-x-1/2 -translate-y-1/2 rounded-full"
           />
         ))}
       </div>
 
       {/* Nearby non-colliding station dots */}
-      {projectedDots.map(({ station, xPct, yPct, band }) => (
+      {projectedDots.map(({ station, dxPx, dyPx, band }) => (
         <span
           key={station.id}
           title={`${station.name}: NAQI ${station.naqi}`}
-          style={{ left: `${xPct}%`, top: `${yPct}%` }}
+          style={{
+            left: `calc(50% + ${dxPx}px)`,
+            top: `calc(50% + ${dyPx}px)`,
+          }}
           className="absolute -translate-x-1/2 -translate-y-1/2"
         >
           <span
@@ -256,10 +280,7 @@ export function AirQualityMapCard({
 
       {/* Active location center pin */}
       <span
-        style={{
-          left: `${tileGrid.center.xPct}%`,
-          top: `${tileGrid.center.yPct}%`,
-        }}
+        style={{ left: '50%', top: '50%' }}
         className="absolute -translate-x-1/2 -translate-y-1/2"
       >
         <span className="relative flex h-4 w-4 items-center justify-center">
@@ -332,13 +353,17 @@ export function AirQualityMapCard({
           {renderPreviewCanvas(true)}
         </button>
 
-        <p className="text-xs text-ink-muted">
-          {isLoading
-            ? 'Checking nearby ground sensors...'
-            : stations.length > 0
-              ? `${stations.length} nearby ground ${stations.length === 1 ? 'sensor' : 'sensors'} · Tap to explore live map`
-              : 'Modelled regional estimate · Tap to explore live map'}
-        </p>
+        <div className="text-xs text-ink-muted">
+          {isLoading ? (
+            <div className="flex items-center gap-2">
+              <span className="skeleton-shimmer inline-block h-3 w-44 rounded" />
+            </div>
+          ) : stations.length > 0 ? (
+            `${stations.length} nearby ground ${stations.length === 1 ? 'sensor' : 'sensors'} · Tap to explore live map`
+          ) : (
+            'Modelled regional estimate · Tap to explore live map'
+          )}
+        </div>
       </div>
 
       {/* Desktop 12-Column Split: 8-col Map Preview + 4-col Nearby Ground Sensors */}
@@ -362,7 +387,7 @@ export function AirQualityMapCard({
           {renderPreviewCanvas(false)}
 
           <p className="text-[11px] text-ink-muted">
-            Hourly ground sensor readings · Fallback to modelled regional data
+            Hourly ground sensor readings · Fallback to modelled regional data · © OpenStreetMap · OpenFreeMap
           </p>
         </div>
 
