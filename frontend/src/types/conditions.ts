@@ -598,6 +598,7 @@ export interface AssistantChatResponse {
   reply: string;
   suggested_plan: SavedAssistantPlan | null;
   follow_up_prompts: string[];
+  response_source?: 'llm' | 'fallback' | null;
 }
 
 export type MapStationBand =
@@ -621,9 +622,19 @@ export interface MapStation {
   distance_km: number;
 }
 
+/** Gridded Open-Meteo PM2.5 / CPCB NAQI point for whole-area map heatmap. */
+export interface MapHeatmapPoint {
+  lat: number;
+  lon: number;
+  pm25: number;
+  naqi: number;
+  category: MapStationBand;
+}
+
 /** Response payload from GET /api/v1/map/stations. */
 export interface MapStationsResponse {
   stations: MapStation[];
+  heatmap_points?: MapHeatmapPoint[];
   degraded: boolean;
   notice: string | null;
   cached: boolean;
