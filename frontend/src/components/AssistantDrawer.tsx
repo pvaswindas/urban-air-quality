@@ -48,6 +48,7 @@ interface MessageItem {
   content: string;
   suggestedPlan?: SavedAssistantPlan | null;
   followUps?: string[];
+  responseSource?: 'llm' | 'fallback' | null;
 }
 
 /**
@@ -155,6 +156,7 @@ export function AssistantDrawer({
             content: response.reply,
             suggestedPlan: response.suggested_plan,
             followUps: response.follow_up_prompts,
+            responseSource: response.response_source ?? null,
           },
         ]);
       } catch (err) {
@@ -342,6 +344,13 @@ export function AssistantDrawer({
             return (
               <div key={msg.id} className="space-y-3">
                 <div className="rounded-2xl rounded-tl-md border border-line bg-elevated/65 p-4 text-sm leading-relaxed text-ink">
+                  {msg.responseSource === 'fallback' && (
+                    <div className="mb-2">
+                      <span className="inline-flex items-center rounded-full border border-line bg-card px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                        Quick offline guide
+                      </span>
+                    </div>
+                  )}
                   <p className="whitespace-pre-line">{msg.content}</p>
                 </div>
 

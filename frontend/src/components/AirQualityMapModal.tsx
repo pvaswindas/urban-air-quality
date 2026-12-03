@@ -25,6 +25,7 @@ import { getCpcbBandMeta } from '../lib/todayBriefing';
 import type {
   ConditionsResponse,
   LocationCandidate,
+  MapHeatmapPoint,
   MapStation,
 } from '../types/conditions';
 
@@ -37,10 +38,35 @@ interface AirQualityMapModalProps {
   onAskAssistantAboutArea: (areaName: string, naqi: number) => void;
 }
 
-const BASEMAP_STYLES = {
-  dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
-  light: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
-} as const;
+function buildRasterBasemapStyle(
+  theme: 'dark' | 'light',
+): maplibregl.StyleSpecification {
+  const variant = theme === 'light' ? 'light_all' : 'dark_all';
+  return {
+    version: 8,
+    sources: {
+      'carto-raster': {
+        type: 'raster',
+        tiles: [
+          `https://a.basemaps.cartocdn.com/${variant}/{z}/{x}/{y}@2x.png`,
+          `https://b.basemaps.cartocdn.com/${variant}/{z}/{x}/{y}@2x.png`,
+          `https://c.basemaps.cartocdn.com/${variant}/{z}/{x}/{y}@2x.png`,
+        ],
+        tileSize: 256,
+        attribution: '© OpenStreetMap contributors © CARTO',
+      },
+    },
+    layers: [
+      {
+        id: 'carto-raster-layer',
+        type: 'raster',
+        source: 'carto-raster',
+        minzoom: 0,
+        maxzoom: 19,
+      },
+    ],
+  };
+}
 
 const CPCB_LEGEND: ReadonlyArray<{ label: string; color: string }> = [
   { label: 'Good', color: '#10b981' },
@@ -84,6 +110,26 @@ function getAdvisoryLine(naqi: number): string {
     return 'Very Poor air. Avoid outdoor workouts, seal windows, and wear N95 outdoors.';
   }
   return 'Severe air hazard. Stay indoors with filtered air and avoid outdoor exposure.';
+}
+
+function buildHeatmapGeoJson(
+  points: MapHeatmapPoint[],
+): GeoJSON.FeatureCollection<GeoJSON.Point> {
+  return {
+    type: 'FeatureCollection',
+    features: points.map((pt, idx) => ({
+      type: 'Feature',
+      geometry: {
+        type: 'Point',
+        coordinates: [pt.lon, pt.lat],
+      },
+      properties: {
+        id: idx,
+        naqi: pt.naqi,
+        color: getCpcbBandMeta(pt.naqi).barColor,
+      },
+    })),
+  };
 }
 
 function buildStationGeoJson(
@@ -143,6 +189,7 @@ export function AirQualityMapModal({
   });
 
   const [stations, setStations] = useState<MapStation[]>(initialStations);
+  const [heatmapPoints, setHeatmapPoints] = useState<MapHeatmapPoint[]>([]);
   const [selectedStation, setSelectedStation] = useState<MapStation | null>(
     initialSelectedStation ?? initialStations[0] ?? null,
   );
@@ -155,9 +202,13 @@ export function AirQualityMapModal({
 
   const stationsRef = useRef<MapStation[]>(stations);
   stationsRef.current = stations;
+  const heatmapRef = useRef<MapHeatmapPoint[]>(heatmapPoints);
+  heatmapRef.current = heatmapPoints;
 
-  const basemapStyleUrl =
-    resolvedTheme === 'light' ? BASEMAP_STYLES.light : BASEMAP_STYLES.dark;
+  const basemapStyle = useMemo(
+    () => buildRasterBasemapStyle(resolvedTheme === 'light' ? 'light' : 'dark'),
+    [resolvedTheme],
+  );
 
   // Escape key closes overlay
   useEffect(() => {
@@ -191,6 +242,7 @@ export function AirQualityMapModal({
             return;
           }
           setStations(res.stations);
+          setHeatmapPoints(res.heatmap_points ?? []);
           setDegradedNotice(res.degraded ? res.notice : null);
           setSelectedStation((prev) => {
             if (prev !== null) {
@@ -242,91 +294,104 @@ export function AirQualityMapModal({
     [loadViewportStations],
   );
 
-  const syncMapLayers = useCallback((map: maplibregl.Map, items: MapStation[]) => {
-    const geoJson = buildStationGeoJson(items);
-    const source = map.getSource('air-stations') as
-      | maplibregl.GeoJSONSource
-      | undefined;
-    if (source !== undefined) {
-      source.setData(geoJson);
-      return;
-    }
-
-    map.addSource('air-stations', {
-      type: 'geojson',
-      data: geoJson,
-    });
-
-    map.addLayer({
-      id: 'station-haze',
-      type: 'heatmap',
-      source: 'air-stations',
-      maxzoom: 11,
-      paint: {
-        'heatmap-weight': ['get', 'weight'],
-        'heatmap-intensity': 0.9,
-        'heatmap-radius': 42,
-        'heatmap-opacity': 0.35,
-        'heatmap-color': [
-          'interpolate',
-          ['linear'],
-          ['heatmap-density'],
-          0,
-          'rgba(16, 185, 129, 0)',
-          0.3,
-          'rgba(245, 158, 11, 0.45)',
-          0.7,
-          'rgba(244, 63, 94, 0.65)',
-          1,
-          'rgba(220, 38, 38, 0.8)',
-        ],
-      },
-    });
-
-    map.addLayer({
-      id: 'station-circles',
-      type: 'circle',
-      source: 'air-stations',
-      paint: {
-        'circle-radius': 14,
-        'circle-color': ['get', 'color'],
-        'circle-stroke-width': 2,
-        'circle-stroke-color': '#ffffff',
-      },
-    });
-
-    map.addLayer({
-      id: 'station-labels',
-      type: 'symbol',
-      source: 'air-stations',
-      layout: {
-        'text-field': ['to-string', ['get', 'naqi']],
-        'text-size': 11,
-        'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
-      },
-      paint: {
-        'text-color': '#0f172a',
-      },
-    });
-
-    map.on('click', 'station-circles', (event: maplibregl.MapLayerMouseEvent) => {
-      const feature = event.features?.[0];
-      const clickedId = feature?.properties?.['id'];
-      if (typeof clickedId === 'number') {
-        const match = stationsRef.current.find((s) => s.id === clickedId);
-        if (match !== undefined) {
-          setSelectedStation(match);
-        }
+  const syncMapLayers = useCallback(
+    (
+      map: maplibregl.Map,
+      items: MapStation[],
+      heatmapItems: MapHeatmapPoint[],
+    ) => {
+      const heatmapGeoJson = buildHeatmapGeoJson(heatmapItems);
+      const heatmapSource = map.getSource('air-heatmap') as
+        | maplibregl.GeoJSONSource
+        | undefined;
+      if (heatmapSource !== undefined) {
+        heatmapSource.setData(heatmapGeoJson);
+      } else {
+        map.addSource('air-heatmap', {
+          type: 'geojson',
+          data: heatmapGeoJson,
+        });
+        map.addLayer({
+          id: 'regional-heatmap-glow',
+          type: 'circle',
+          source: 'air-heatmap',
+          paint: {
+            'circle-radius': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              5,
+              36,
+              9,
+              64,
+              12,
+              96,
+            ],
+            'circle-color': ['get', 'color'],
+            'circle-blur': 0.85,
+            'circle-opacity': 0.42,
+          },
+        });
       }
-    });
 
-    map.on('mouseenter', 'station-circles', () => {
-      map.getCanvas().style.cursor = 'pointer';
+      const geoJson = buildStationGeoJson(items);
+      const source = map.getSource('air-stations') as
+        | maplibregl.GeoJSONSource
+        | undefined;
+      if (source !== undefined) {
+        source.setData(geoJson);
+        return;
+      }
+
+      map.addSource('air-stations', {
+        type: 'geojson',
+        data: geoJson,
+      });
+
+      map.addLayer({
+        id: 'station-circles',
+        type: 'circle',
+        source: 'air-stations',
+        paint: {
+          'circle-radius': 12,
+          'circle-color': ['get', 'color'],
+          'circle-stroke-width': 2.5,
+          'circle-stroke-color': '#ffffff',
+        },
+      });
+
+      map.on('click', 'station-circles', (event: maplibregl.MapLayerMouseEvent) => {
+        const feature = event.features?.[0];
+        const clickedId = feature?.properties?.['id'];
+        if (typeof clickedId === 'number') {
+          const match = stationsRef.current.find((s) => s.id === clickedId);
+          if (match !== undefined) {
+            setSelectedStation(match);
+          }
+        }
+      });
+
+      map.on('mouseenter', 'station-circles', () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+      map.on('mouseleave', 'station-circles', () => {
+        map.getCanvas().style.cursor = '';
+      });
+    },
+    [],
+  );
+
+  // Hydrate initial viewport stations & 4x4 heatmap points immediately from backend cache
+  useEffect(() => {
+    loadViewportStations({
+      minLat: Math.max(-89.5, conditions.location.lat - 0.25),
+      minLon: Math.max(-179.5, conditions.location.lon - 0.25),
+      maxLat: Math.min(89.5, conditions.location.lat + 0.25),
+      maxLon: Math.min(179.5, conditions.location.lon + 0.25),
+      centerLat: conditions.location.lat,
+      centerLon: conditions.location.lon,
     });
-    map.on('mouseleave', 'station-circles', () => {
-      map.getCanvas().style.cursor = '';
-    });
-  }, []);
+  }, [conditions.location.lat, conditions.location.lon, loadViewportStations]);
 
   // Initialize MapLibre lazily when modal mounts (only if WebGL is supported)
   useEffect(() => {
@@ -338,11 +403,11 @@ export function AirQualityMapModal({
     try {
       map = new maplibregl.Map({
         container: mapContainerRef.current,
-        style: basemapStyleUrl,
+        style: basemapStyle,
         center: [conditions.location.lon, conditions.location.lat],
         zoom: 10,
         minZoom: 5,
-        maxZoom: 11,
+        maxZoom: 12,
         attributionControl: false,
       });
     } catch {
@@ -353,7 +418,7 @@ export function AirQualityMapModal({
     mapRef.current = map;
 
     map.on('load', () => {
-      syncMapLayers(map, stationsRef.current);
+      syncMapLayers(map, stationsRef.current, heatmapRef.current);
     });
 
     map.on('moveend', () => {
@@ -381,24 +446,24 @@ export function AirQualityMapModal({
     };
   }, [
     webglSupported,
-    basemapStyleUrl,
+    basemapStyle,
     conditions.location.lat,
     conditions.location.lon,
     scheduleBoundsFetch,
     syncMapLayers,
   ]);
 
-  // Keep GeoJSON station layer updated whenever stations change
+  // Keep GeoJSON layers updated whenever stations or heatmapPoints change
   useEffect(() => {
     const map = mapRef.current;
     if (map === null || !map.isStyleLoaded()) {
       return;
     }
-    syncMapLayers(map, stations);
-  }, [stations, syncMapLayers]);
+    syncMapLayers(map, stations, heatmapPoints);
+  }, [stations, heatmapPoints, syncMapLayers]);
 
   const handleZoomDelta = (delta: number): void => {
-    const nextZoom = Math.max(5, Math.min(11, zoomLevel + delta));
+    const nextZoom = Math.max(5, Math.min(12, zoomLevel + delta));
     setZoomLevel(nextZoom);
     if (mapRef.current !== null) {
       mapRef.current.zoomTo(nextZoom, { duration: 250 });
@@ -443,6 +508,20 @@ export function AirQualityMapModal({
   const activeBand = getCpcbBandMeta(activeNaqi);
   const markerLeftPct = Math.min(96, Math.max(4, (activeNaqi / 500) * 100));
   const useFallbackCanvas = !webglSupported || mapInitFailed;
+
+  const fallbackProjectedHeatmap = useMemo(() => {
+    const span = Math.max(0.25, 2.5 / Math.pow(1.4, zoomLevel - 8));
+    return heatmapPoints.map((pt, idx) => {
+      const dx = (pt.lon - viewCenter.lon) / span;
+      const dy = (viewCenter.lat - pt.lat) / span;
+      return {
+        key: `fb-hm-${idx}`,
+        xPct: Math.max(4, Math.min(96, 50 + dx * 42)),
+        yPct: Math.max(6, Math.min(94, 50 + dy * 38)),
+        color: getCpcbBandMeta(pt.naqi).barColor,
+      };
+    });
+  }, [heatmapPoints, viewCenter, zoomLevel]);
 
   const fallbackProjectedStations = useMemo(() => {
     const span = Math.max(0.25, 2.5 / Math.pow(1.4, zoomLevel - 8));
@@ -511,6 +590,19 @@ export function AirQualityMapModal({
               fillOpacity="0.22"
             />
           </svg>
+
+          {fallbackProjectedHeatmap.map((hm) => (
+            <span
+              key={hm.key}
+              aria-hidden="true"
+              style={{
+                left: `${hm.xPct}%`,
+                top: `${hm.yPct}%`,
+                background: `radial-gradient(circle, ${hm.color}42 0%, transparent 70%)`,
+              }}
+              className="pointer-events-none absolute h-40 w-40 -translate-x-1/2 -translate-y-1/2 rounded-full"
+            />
+          ))}
 
           {fallbackProjectedStations.map(({ station, xPct, yPct, band }) => {
             const isSelected = selectedStation?.id === station.id;

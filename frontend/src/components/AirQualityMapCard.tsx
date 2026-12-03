@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Expand, MapPin, Navigation, Radio } from 'lucide-react';
 import { fetchMapStations } from '../lib/api';
+import { useTheme } from '../lib/theme';
 import { getCpcbBandMeta } from '../lib/todayBriefing';
-import type { ConditionsResponse, MapStation } from '../types/conditions';
+import type {
+  ConditionsResponse,
+  MapHeatmapPoint,
+  MapStation,
+} from '../types/conditions';
 
 interface AirQualityMapCardProps {
   conditions: ConditionsResponse;
@@ -12,20 +17,42 @@ interface AirQualityMapCardProps {
   ) => void;
 }
 
+const PREVIEW_TILE_ZOOM = 11;
+
+function lonToTileX(lon: number, zoom: number): number {
+  return ((lon + 180) / 360) * 2 ** zoom;
+}
+
+function latToTileY(lat: number, zoom: number): number {
+  const clamped = Math.max(-85.05, Math.min(85.05, lat));
+  const rad = (clamped * Math.PI) / 180;
+  return (
+    ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) *
+    2 ** zoom
+  );
+}
+
 /**
- * Lazy-loaded stylized vector map preview card for TodayView.
- * Never initializes WebGL until the user clicks "Open Full Map" / "Expand".
+ * Lightweight raster-tile Air Quality Map preview card for TodayView.
+ * Uses a 3x2 grid of CARTO PNG tiles with zero WebGL until "Open Full Map" is clicked.
  */
 export function AirQualityMapCard({
   conditions,
   onOpenFullMap,
 }: AirQualityMapCardProps): JSX.Element {
+  const { resolvedTheme } = useTheme();
   const lat = conditions.location.lat;
   const lon = conditions.location.lon;
 
   const [stations, setStations] = useState<MapStation[]>([]);
+  const [heatmapPoints, setHeatmapPoints] = useState<MapHeatmapPoint[]>([]);
   const [degradedNotice, setDegradedNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [tileFailed, setTileFailed] = useState<boolean>(false);
+
+  useEffect(() => {
+    setTileFailed(false);
+  }, [lat, lon, resolvedTheme]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -47,6 +74,7 @@ export function AirQualityMapCard({
           return;
         }
         setStations(res.stations);
+        setHeatmapPoints(res.heatmap_points ?? []);
         setDegradedNotice(res.degraded ? res.notice : null);
         setIsLoading(false);
       })
@@ -55,6 +83,7 @@ export function AirQualityMapCard({
           return;
         }
         setStations([]);
+        setHeatmapPoints([]);
         setDegradedNotice('Modelled regional estimate · No ground sensor in view');
         setIsLoading(false);
       });
@@ -64,81 +93,151 @@ export function AirQualityMapCard({
 
   const topThreeStations = useMemo(() => stations.slice(0, 3), [stations]);
   const centerBand = getCpcbBandMeta(conditions.naqi.index);
+  const cartoVariant = resolvedTheme === 'light' ? 'light_all' : 'dark_all';
 
-  // Project station positions cleanly into [12%, 88%] viewport bounds for the stylized preview
+  const tileGrid = useMemo(() => {
+    const n = 2 ** PREVIEW_TILE_ZOOM;
+    const centerX = lonToTileX(lon, PREVIEW_TILE_ZOOM);
+    const centerY = latToTileY(lat, PREVIEW_TILE_ZOOM);
+    const baseX = Math.floor(centerX);
+    const baseY = Math.floor(centerY);
+    const fracY = centerY - baseY;
+
+    const startX = baseX - 1;
+    const startY = fracY < 0.5 ? baseY - 1 : baseY;
+
+    const tiles: Array<{ key: string; url: string }> = [];
+    for (let row = 0; row < 2; row += 1) {
+      const ty = Math.max(0, Math.min(n - 1, startY + row));
+      for (let col = 0; col < 3; col += 1) {
+        const tx = (((startX + col) % n) + n) % n;
+        tiles.push({
+          key: `${PREVIEW_TILE_ZOOM}-${tx}-${ty}`,
+          url: `https://a.basemaps.cartocdn.com/${cartoVariant}/${PREVIEW_TILE_ZOOM}/${tx}/${ty}@2x.png`,
+        });
+      }
+    }
+
+    const project = (ptLat: number, ptLon: number): { xPct: number; yPct: number } => {
+      const px = ((lonToTileX(ptLon, PREVIEW_TILE_ZOOM) - startX) / 3) * 100;
+      const py = ((latToTileY(ptLat, PREVIEW_TILE_ZOOM) - startY) / 2) * 100;
+      return { xPct: px, yPct: py };
+    };
+
+    return { tiles, project, center: project(lat, lon) };
+  }, [cartoVariant, lat, lon]);
+
+  const projectedHeatmap = useMemo(() => {
+    return heatmapPoints
+      .map((pt, idx) => {
+        const { xPct, yPct } = tileGrid.project(pt.lat, pt.lon);
+        return {
+          key: `hm-${idx}`,
+          xPct,
+          yPct,
+          color: getCpcbBandMeta(pt.naqi).barColor,
+        };
+      })
+      .filter(
+        (item) =>
+          item.xPct >= -15 &&
+          item.xPct <= 115 &&
+          item.yPct >= -15 &&
+          item.yPct <= 115,
+      );
+  }, [heatmapPoints, tileGrid]);
+
   const projectedDots = useMemo(() => {
-    return stations.slice(0, 8).map((st) => {
-      const dx = (st.lon - lon) / 0.25;
-      const dy = (lat - st.lat) / 0.25;
-      const xPct = Math.max(12, Math.min(88, 50 + dx * 38));
-      const yPct = Math.max(16, Math.min(84, 50 + dy * 34));
-      return {
+    const placed: Array<{
+      station: MapStation;
+      xPct: number;
+      yPct: number;
+      band: ReturnType<typeof getCpcbBandMeta>;
+    }> = [];
+
+    for (const st of stations.slice(0, 8)) {
+      const raw = tileGrid.project(st.lat, st.lon);
+      const xPct = Math.max(8, Math.min(92, raw.xPct));
+      const yPct = Math.max(12, Math.min(88, raw.yPct));
+
+      // Avoid colliding directly with the active location pin or another station badge
+      const distToCenter = Math.hypot(
+        xPct - tileGrid.center.xPct,
+        yPct - tileGrid.center.yPct,
+      );
+      if (distToCenter < 7) {
+        continue;
+      }
+      const collidesWithPlaced = placed.some(
+        (other) => Math.hypot(xPct - other.xPct, yPct - other.yPct) < 8,
+      );
+      if (collidesWithPlaced) {
+        continue;
+      }
+
+      placed.push({
         station: st,
         xPct,
         yPct,
         band: getCpcbBandMeta(st.naqi),
-      };
-    });
-  }, [stations, lat, lon]);
+      });
+    }
+    return placed;
+  }, [stations, tileGrid]);
 
-  const renderVectorBackdrop = (isCompact: boolean): JSX.Element => (
+  const renderPreviewCanvas = (isCompact: boolean): JSX.Element => (
     <div
-      className={`relative w-full overflow-hidden rounded-2xl border border-line bg-elevated/70 ${
+      className={`relative w-full overflow-hidden rounded-2xl border border-line bg-elevated/80 ${
         isCompact ? 'h-[180px]' : 'h-[320px]'
       }`}
     >
-      {/* Stylized vector street grid + topographical rings */}
-      <svg
-        viewBox="0 0 600 320"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-        className="absolute inset-0 h-full w-full text-ink/10"
-      >
-        <defs>
-          <pattern
-            id={`grid-${isCompact ? 'm' : 'd'}`}
-            width="48"
-            height="48"
-            patternUnits="userSpaceOnUse"
-          >
-            <path
-              d="M 48 0 L 0 0 0 48"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1"
+      {/* 3x2 Real CARTO Raster Tile Backdrop */}
+      {!tileFailed && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 grid grid-cols-3 grid-rows-2"
+        >
+          {tileGrid.tiles.map((tile) => (
+            <img
+              key={tile.key}
+              src={tile.url}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              onError={() => setTileFailed(true)}
+              className="h-full w-full object-cover select-none"
             />
-          </pattern>
-        </defs>
-        <rect width="600" height="320" fill={`url(#grid-${isCompact ? 'm' : 'd'})`} />
-        <path
-          d="M -20 250 Q 180 180 340 220 T 620 90"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-        />
-        <path
-          d="M 60 -10 Q 210 140 290 165 T 490 340"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-        />
-        <circle
-          cx="300"
-          cy="160"
-          r="95"
-          fill={centerBand.barColor}
-          fillOpacity="0.14"
-        />
-        <circle
-          cx="300"
-          cy="160"
-          r="46"
-          fill={centerBand.barColor}
-          fillOpacity="0.22"
-        />
-      </svg>
+          ))}
+        </div>
+      )}
 
-      {/* Nearby station dots */}
+      {/* Fallback atmospheric gradient if tiles are unavailable offline */}
+      {tileFailed && (
+        <div
+          aria-hidden="true"
+          style={{
+            background: `radial-gradient(circle at ${tileGrid.center.xPct}% ${tileGrid.center.yPct}%, ${centerBand.barColor}28, transparent 62%)`,
+          }}
+          className="absolute inset-0 bg-elevated"
+        />
+      )}
+
+      {/* Subtle translucent regional heatmap glows */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        {projectedHeatmap.map((hm) => (
+          <span
+            key={hm.key}
+            style={{
+              left: `${hm.xPct}%`,
+              top: `${hm.yPct}%`,
+              background: `radial-gradient(circle, ${hm.color}42 0%, ${hm.color}16 45%, transparent 72%)`,
+            }}
+            className="absolute h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full"
+          />
+        ))}
+      </div>
+
+      {/* Nearby non-colliding station dots */}
       {projectedDots.map(({ station, xPct, yPct, band }) => (
         <span
           key={station.id}
@@ -157,7 +256,10 @@ export function AirQualityMapCard({
 
       {/* Active location center pin */}
       <span
-        style={{ left: '50%', top: '50%' }}
+        style={{
+          left: `${tileGrid.center.xPct}%`,
+          top: `${tileGrid.center.yPct}%`,
+        }}
         className="absolute -translate-x-1/2 -translate-y-1/2"
       >
         <span className="relative flex h-4 w-4 items-center justify-center">
@@ -227,7 +329,7 @@ export function AirQualityMapCard({
           onClick={() => onOpenFullMap(stations)}
           className="block w-full text-left"
         >
-          {renderVectorBackdrop(true)}
+          {renderPreviewCanvas(true)}
         </button>
 
         <p className="text-xs text-ink-muted">
@@ -249,38 +351,28 @@ export function AirQualityMapCard({
                 id="air-quality-map-heading"
                 className="font-display text-sm font-bold uppercase tracking-wider text-ink-muted"
               >
-                Air Quality Map
+                AIR QUALITY MAP
               </h2>
             </div>
             <span className="text-xs text-ink-muted">
-              Click map or sensors to inspect stations in fullscreen
+              {degradedNotice ?? 'Live OpenAQ ground sensors · Regional heatmap'}
             </span>
           </div>
 
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label="Open full-screen air quality map"
-            onClick={() => onOpenFullMap(stations)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onOpenFullMap(stations);
-              }
-            }}
-            className="cursor-pointer rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-          >
-            {renderVectorBackdrop(false)}
-          </div>
+          {renderPreviewCanvas(false)}
+
+          <p className="text-[11px] text-ink-muted">
+            Hourly ground sensor readings · Fallback to modelled regional data
+          </p>
         </div>
 
-        <div className="flex flex-col justify-between rounded-2xl border border-line bg-elevated/45 p-4 lg:col-span-4">
+        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-line bg-elevated/45 p-4 lg:col-span-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+              <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                 NEARBY GROUND SENSORS
-              </h3>
-              <Radio className="h-3.5 w-3.5 text-emerald-500" />
+              </p>
+              <Radio className="h-3.5 w-3.5 text-accent-text" />
             </div>
 
             {isLoading ? (
@@ -289,52 +381,51 @@ export function AirQualityMapCard({
                 <div className="skeleton-shimmer h-14 rounded-xl border border-line" />
               </div>
             ) : topThreeStations.length > 0 ? (
-              <div className="space-y-2">
+              <ul className="space-y-2">
                 {topThreeStations.map((st) => {
                   const band = getCpcbBandMeta(st.naqi);
                   return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => onOpenFullMap(stations, st)}
-                      className="flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-card px-3 py-2.5 text-left transition hover:border-accent/50"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-ink">
-                          {st.name}
-                        </p>
-                        <p className="tabular-nums mt-0.5 text-[11px] text-ink-muted">
-                          {st.distance_km} km away
-                          {st.pm2_5 !== null ? ` · PM2.5 ${st.pm2_5} µg/m³` : ''}
-                        </p>
-                      </div>
-                      <span
-                        className={`tabular-nums shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${band.badgeClass}`}
+                    <li key={st.id}>
+                      <button
+                        type="button"
+                        onClick={() => onOpenFullMap(stations, st)}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-card p-3 text-left transition hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                       >
-                        {st.naqi}
-                      </span>
-                    </button>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold text-ink">
+                            {st.name}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-ink-muted">
+                            {st.distance_km} km away · {band.label}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full border px-2.5 py-0.5 font-display text-xs font-bold tabular-nums ${band.badgeClass}`}
+                        >
+                          {st.naqi}
+                        </span>
+                      </button>
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             ) : (
-              <div className="rounded-xl border border-line bg-card p-3.5 text-xs text-ink-muted">
-                <p className="font-semibold text-ink">
-                  {degradedNotice ??
-                    'Modelled regional estimate · No ground sensor in view'}
-                </p>
-                <p className="mt-1">
-                  Open the full map to pan across nearby cities and check
-                  station coverage.
-                </p>
+              <div className="rounded-xl border border-dashed border-line bg-card/60 p-4 text-xs leading-relaxed text-ink-muted">
+                {degradedNotice ??
+                  'Modelled regional estimate · No ground sensor in view'}
               </div>
             )}
           </div>
 
-          <p className="mt-3 border-t border-line pt-2.5 text-[11px] leading-relaxed text-ink-muted">
-            Hourly ground sensor readings · Fallback to modelled regional data
-            when sensors are offline.
-          </p>
+          <button
+            type="button"
+            onClick={() => onOpenFullMap(stations)}
+            className="w-full rounded-xl border border-line bg-card px-3 py-2 text-xs font-semibold text-ink transition hover:border-accent hover:text-accent-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            {stations.length > 3
+              ? `Inspect all ${stations.length} stations →`
+              : 'Explore regional map →'}
+          </button>
         </div>
       </div>
     </section>
