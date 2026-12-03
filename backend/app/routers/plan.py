@@ -101,6 +101,7 @@ async def create_plan(
         gemini_api_key=settings.gemini_api_key,
         primary_model=settings.gemini_primary_model,
         fallback_model=settings.gemini_fallback_model,
+        use_llm=settings.plan_use_llm,
         memory_summary=memory_summary,
         setup=user_setup,
     )
